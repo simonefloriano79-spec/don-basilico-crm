@@ -82,12 +82,20 @@ export default function TastierinoCrm() {
       const a = document.activeElement;
       setCampo(adatto(a) ? a : null);
     };
-    const fuoco = (e: FocusEvent) => { if (adatto(e.target)) setCampo(e.target); };
-    // Un attimo di attesa: passando da un campo all'altro il tastierino resta aperto. E finché il dito (o il mouse)
-    // è giù non si chiude: la finestra si muoverebbe sotto e il tocco finirebbe nel posto sbagliato.
+    // Il tastierino si apre solo a tocco FINITO: se si aprisse subito, la finestra si sposterebbe, il clic cadrebbe sullo
+    // sfondo e la finestra dell'orario si chiuderebbe. Col mouse il campo prende il fuoco a tasto ancora giù (si aspetta
+    // il rilascio); col dito lo prende a dito già alzato, ma prima che arrivi il clic: per questo si aspetta comunque.
     let premuto = false;
     const giu = () => { premuto = true; };
     const su = () => { premuto = false; };
+    const fuoco = (e: FocusEvent) => {
+      const el = e.target;
+      if (!adatto(el)) return;
+      const apri = () => { setTimeout(() => { if (document.activeElement === el) setCampo(el); }, 60); };
+      if (premuto) document.addEventListener("pointerup", apri, { once: true });
+      else apri();
+    };
+    // Un attimo di attesa: passando da un campo all'altro il tastierino resta aperto.
     const lasciato = () => {
       if (premuto) document.addEventListener("pointerup", () => { setTimeout(controlla, 80); }, { once: true });
       else setTimeout(controlla, 80);
