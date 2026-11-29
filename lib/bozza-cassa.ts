@@ -10,6 +10,7 @@ export interface BozzaCassa {
   canale: "walk_in" | "telefono";
   tipo: "asporto" | "domicilio" | "tavolo";
   tavolo: string;
+  coperti?: number;
   clienteNome: string;
   clienteTel: string;
   clienteIndirizzo: string;

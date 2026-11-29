@@ -7,6 +7,7 @@ import { it } from "date-fns/locale";
 import { pizzeJePerGiorno, pizzeRiga } from "@/lib/pizze-fatte";
 import { leggiComboConfig } from "@/lib/combo";
 import { venditeBanco } from "@/lib/banco-db";
+import { NOME_COPERTO } from "@/lib/coperto";
 import { sommaTranci, tranciVenduti } from "@/lib/tranci-venduti";
 
 // GET /api/statistiche?giorni=7&sedeId=xxx
@@ -111,6 +112,7 @@ export async function GET(req: NextRequest) {
   // Per prodotto: pezzi venduti e importo (prezzo della riga × quantità, senza consegna né sconti sull'ordine).
   const righe = await prisma.ordineItem.findMany({
     where: {
+      nomeSnapshot: { not: NOME_COPERTO },
       ordine: {
         createdAt: { gte: dataInizio },
         stato: { not: "annullato" },
