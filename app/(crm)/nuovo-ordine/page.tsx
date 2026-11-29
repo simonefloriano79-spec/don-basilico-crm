@@ -12,6 +12,7 @@ import { bozzaPiena, cancellaBozza, leggiBozza, salvaBozza } from "@/lib/bozza-c
 import { CATEGORIE_BABY, prezzoBaby } from "@/lib/pizza-baby";
 import type { ModoTastiera } from "@/components/tastiera/Tastiera";
 import CampoOra from "@/components/tastiera/CampoOra";
+import ContatoreTranci from "@/components/cassa/ContatoreTranci";
 import CampoCliente, { SENZA_COMPILAZIONE, type ClienteSuggerito } from "@/components/cassa/CampoCliente";
 import { bevandaAmmessaInCombo, comboDisponibileIn, leggiComboConfig, testoDettaglioCombo } from "@/lib/combo";
 import { prezzoAggiunte } from "@/lib/compensazione";
@@ -1175,6 +1176,10 @@ export default function NuovoOrdinePage() {
               value={cercaPizza} onChange={(e) => setCercaPizza(e.target.value)}
             />
           </div>
+        )}
+
+        {catFiltro === "tranci" && conTranci && (
+          <div style={{ marginBottom: 12 }}><ContatoreTranci sedeId={sedeSelezionata} aggiorna={justSent} /></div>
         )}
 
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(170px, 1fr))", gap: 12 }}>

@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import toast from "react-hot-toast";
+import ContatoreTranci from "@/components/cassa/ContatoreTranci";
 import { NESSUN_TRANCIO, TRANCI, descriviBanco, pezziBanco, totaleBanco, type Quantita } from "@/lib/banco";
 
 // Vendita al banco: tocchi i tranci e «Incassa». Niente nome, orario o stampa; non crea ordini.
@@ -49,6 +50,7 @@ export default function Banco({ sedeId, scelta }: { sedeId: string; scelta: Reac
 
   return (
     <div style={{ display: "flex", gap: 16, alignItems: "flex-start", flexWrap: "wrap" }}>
+      <div style={{ flexBasis: "100%" }}><ContatoreTranci sedeId={sedeId} aggiorna={vendite} /></div>
       <div style={{ flex: "1 1 300px", minWidth: 0, display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(190px, 1fr))", gap: 12 }}>
         {TRANCI.map((t) => (
           <button key={t.id} onClick={() => cambia(t.id, 1)} style={{

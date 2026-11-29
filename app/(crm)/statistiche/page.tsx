@@ -3,10 +3,12 @@
 import { useEffect, useState } from "react";
 import { useSession } from "next-auth/react";
 import toast from "react-hot-toast";
+import { NESSUN_TRANCIO, TRANCI, pezziBanco, type Quantita } from "@/lib/banco";
 
 interface StatsData {
+  tranci?: Quantita;
   periodo: { giorni: number; dataInizio: string; dataFine: string };
-  graficoDati: Array<{ data: string; ordini: number; incasso: number; incassoCrm: number; incassoJe: number; pizze: number; pizzeCrm: number; pizzeJe: number; online: number; telefono: number; walk_in: number }>;
+  graficoDati: Array<{ data: string; ordini: number; incasso: number; incassoCrm: number; incassoJe: number; pizze: number; pizzeCrm: number; pizzeJe: number; tranci: number; online: number; telefono: number; walk_in: number }>;
   topProdotti: Array<{ nome: string; quantita: number }>;
   topProdottiValore: Array<{ nome: string; quantita: number; importo: number }>;
   incassoPerSede: Array<{ nome: string; incasso: number }>;
@@ -38,11 +40,14 @@ export default function StatistichePage() {
   }, [isSuperAdmin]);
 
   useEffect(() => {
-    const sedeParam = sedeId ? `&sedeId=${sedeId}` : (isSuperAdmin ? "" : `&sedeId=${user?.sedeId}`);
+    if (!user) return; // senza sapere chi è collegato partiva una richiesta con sede «undefined» (errore del server)
+    const sedeParam = sedeId ? `&sedeId=${sedeId}` : (isSuperAdmin || !user.sedeId ? "" : `&sedeId=${user.sedeId}`);
     fetch(`/api/statistiche?giorni=${giorni}${sedeParam}`).then((r) => r.json()).then(setData);
-  }, [giorni, sedeId, isSuperAdmin, user?.sedeId]);
+  }, [giorni, sedeId, isSuperAdmin, user?.sedeId, !user]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const barre = data?.graficoDati ?? [];
+  const tranci = data?.tranci ?? NESSUN_TRANCIO;
+  const totTranci = pezziBanco(tranci);
   const maxIncasso = Math.max(1, ...barre.map((b) => b.incasso));
   const idxMax = barre.reduce((best, b, i) => (b.incasso > (barre[best]?.incasso ?? -1) ? i : best), 0);
 
@@ -103,6 +108,7 @@ export default function StatistichePage() {
             {data && (
               <div style={{ fontSize: 11.5, color: "var(--text-muted)", marginTop: 2 }}>
                 Sotto ogni giorno: pizze fatte (pz) = CRM + Just Eat · totale periodo {barre.reduce((a, b) => a + b.pizze, 0)}
+                {totTranci > 0 && <><br />Tranci venduti (tr) · totale periodo {totTranci}</>}
               </div>
             )}
           </div>
@@ -125,6 +131,7 @@ export default function StatistichePage() {
                 </div>
                 <span style={{ fontSize: 10.5, color: "var(--text-muted)" }}>{b.data}</span>
                 <span className="num" title={`Pizze: CRM ${b.pizzeCrm} + Just Eat ${b.pizzeJe}`} style={{ fontSize: 10.5, color: "var(--text-2)", fontWeight: 500, marginTop: -3 }}>{b.pizze} pz</span>
+                {totTranci > 0 && <span className="num" style={{ fontSize: 10.5, color: "var(--accent-ink)", fontWeight: 500, marginTop: -5 }}>{b.tranci} tr</span>}
               </div>
             );
           })}
@@ -132,6 +139,23 @@ export default function StatistichePage() {
       </div>
 
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(310px, 1fr))", gap: 16 }}>
+        {/* TRANCI VENDUTI (solo se nel periodo e nella sede scelta ce ne sono) */}
+        {totTranci > 0 && (
+          <div style={{ background: "var(--surface)", border: "1px solid var(--border)", borderRadius: 14, padding: "18px 22px 22px" }}>
+            <h3 style={{ fontFamily: "var(--font-display)", fontSize: 17, fontWeight: 500, color: "var(--text)", marginBottom: 4 }}>Tranci venduti</h3>
+            <div style={{ fontSize: 11.5, color: "var(--text-muted)", marginBottom: 14 }}>Al banco e dentro gli ordini</div>
+            {TRANCI.map((t) => (
+              <div key={t.id} style={{ display: "flex", justifyContent: "space-between", marginBottom: 10, fontSize: 13, color: "var(--text)" }}>
+                <span>{t.nome}</span><span className="num">{tranci[t.id]}</span>
+              </div>
+            ))}
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", borderTop: "1px solid var(--border-soft)", paddingTop: 10 }}>
+              <span style={{ fontSize: 13, fontWeight: 700 }}>Totale</span>
+              <span className="num" style={{ fontFamily: "var(--font-display)", fontSize: 24 }}>{totTranci}</span>
+            </div>
+          </div>
+        )}
+
         {/* TOP PRODOTTI */}
         <div style={{ background: "var(--surface)", border: "1px solid var(--border)", borderRadius: 14, padding: "18px 22px 22px" }}>
           <h3 style={{ fontFamily: "var(--font-display)", fontSize: 17, fontWeight: 500, color: "var(--text)", marginBottom: 16 }}>Più venduti</h3>

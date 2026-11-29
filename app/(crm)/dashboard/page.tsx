@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { useSession } from "next-auth/react";
 import { useSearchParams } from "next/navigation";
 import Link from "next/link";
+import { NESSUN_TRANCIO, SEDI_BANCO, TRANCI, pezziBanco } from "@/lib/banco";
 
 const CANALE_GLYPH: Record<string, string> = { online: "◇", telefono: "☏", walk_in: "◧" };
 const STATO_LABEL: Record<string, string> = {
@@ -67,6 +68,9 @@ export default function DashboardPage() {
   const incasso = vistaSede ? vistaSede.incassoOggi : stats?.incassoOggi ?? 0;
   const incassoBanco = (vistaSede ? vistaSede.incassoBanco : stats?.incassoBanco) ?? 0;
   const ticketMedio = ordiniOggi > 0 ? (incasso - incassoBanco) / ordiniOggi : 0;
+  // Il riquadro dei tranci compare solo dove si vendono (banco).
+  const mostraTranci = vistaSede ? SEDI_BANCO.includes(vistaSede.slug) : !!stats?.sediStats?.some((s: any) => SEDI_BANCO.includes(s.slug));
+  const tranci = (vistaSede ? vistaSede.tranci : stats?.totali?.tranci) ?? NESSUN_TRANCIO;
   const canaliVista = vistaSede ? vistaSede.canali : stats?.totali
     ? { online: stats.totali.online, telefono: stats.totali.telefono, walk_in: stats.totali.walk_in }
     : null;
@@ -75,10 +79,13 @@ export default function DashboardPage() {
     <div className="animate-in" style={{ display: "flex", flexDirection: "column", gap: 20 }}>
 
       {/* KPI */}
-      <div className="dashboard-stats" style={{ display: "grid", gridTemplateColumns: "repeat(4,1fr)", gap: 16 }}>
+      <div className="dashboard-stats" style={{ display: "grid", gridTemplateColumns: mostraTranci ? "repeat(auto-fit, minmax(190px, 1fr))" : "repeat(4,1fr)", gap: 16 }}>
         <KpiCard label="Ordini attivi" value={stats ? String(ordiniAttivi) : "—"} sub="In corso ora" />
         <KpiCard label="Incasso oggi" value={stats ? euro(incasso) : "—"} sub="Tutti i canali" />
         <KpiCard label="Pizze fatte" value={stats ? String(pizzeTot) : "—"} sub={pizzeJe > 0 ? `${pizzeNostre} nostre + ${pizzeJe} Just Eat` : "Serata in corso, tutti i canali"} />
+        {mostraTranci && (
+          <KpiCard label="Tranci venduti" value={String(pezziBanco(tranci))} sub={TRANCI.map((t) => `${tranci[t.id]} ${t.id}`).join(" · ")} />
+        )}
         <KpiCard label="Ticket medio" value={stats ? euro(ticketMedio) : "—"} sub="Su ordini di oggi" />
       </div>
 

@@ -7,6 +7,7 @@ import { it } from "date-fns/locale";
 import { pizzeJePerGiorno, pizzeRiga } from "@/lib/pizze-fatte";
 import { leggiComboConfig } from "@/lib/combo";
 import { venditeBanco } from "@/lib/banco-db";
+import { sommaTranci, tranciVenduti } from "@/lib/tranci-venduti";
 
 // GET /api/statistiche?giorni=7&sedeId=xxx
 export async function GET(req: NextRequest) {
@@ -42,12 +43,12 @@ export async function GET(req: NextRequest) {
 
   // Raggruppa per giorno
   // `incasso` = incasso totale del giorno (CRM + Just Eat); `incassoCrm` e `incassoJe` ne sono le due parti.
-  const perGiorno: Record<string, { data: string; ordini: number; incasso: number; incassoCrm: number; incassoJe: number; pizze: number; pizzeCrm: number; pizzeJe: number; online: number; telefono: number; walk_in: number }> = {};
+  const perGiorno: Record<string, { data: string; ordini: number; incasso: number; incassoCrm: number; incassoJe: number; pizze: number; pizzeCrm: number; pizzeJe: number; tranci: number; online: number; telefono: number; walk_in: number }> = {};
 
   for (let i = giorni - 1; i >= 0; i--) {
     const d = format(subDays(new Date(), i), "yyyy-MM-dd");
     const label = format(subDays(new Date(), i), "EEE d/M", { locale: it });
-    perGiorno[d] = { data: label, ordini: 0, incasso: 0, incassoCrm: 0, incassoJe: 0, pizze: 0, pizzeCrm: 0, pizzeJe: 0, online: 0, telefono: 0, walk_in: 0 };
+    perGiorno[d] = { data: label, ordini: 0, incasso: 0, incassoCrm: 0, incassoJe: 0, pizze: 0, pizzeCrm: 0, pizzeJe: 0, tranci: 0, online: 0, telefono: 0, walk_in: 0 };
   }
 
   // Pizze per giorno: quelle degli ordini del CRM (maxi = 1, combo = pizze contenute) + quelle Just Eat inserite nei Conti.
@@ -147,6 +148,13 @@ export async function GET(req: NextRequest) {
     bancoPerSede[nome] = (bancoPerSede[nome] ?? 0) + v.totale;
   }
 
+  // Tranci venduti nel periodo (banco + ordini), per giorno e per tipo.
+  const tranci = await tranciVenduti(dataInizio, undefined, sedeFilter).catch(() => []);
+  for (const t of tranci) {
+    const g = perGiorno[format(t.createdAt, "yyyy-MM-dd")];
+    if (g) g.tranci += t.q.margherita + t.q.farcito + t.q.speciale;
+  }
+
   // Incasso totale periodo
   const totCrm = ordini.reduce((acc, o) => acc + parseFloat(o.totale.toString()), 0) + totBanco;
   const totPeriodo = totCrm + jeTotale;
@@ -183,6 +191,7 @@ export async function GET(req: NextRequest) {
     topProdotti: topProdotti.map((p) => ({ nome: p.nome, quantita: p.quantita })),
     topProdottiValore: topProdottiValore.map((p) => ({ nome: p.nome, quantita: p.quantita, importo: p.importo })),
     incassoPerSede,
+    tranci: sommaTranci(tranci),
     riepilogo: {
       totaleOrdini: ordini.length,
       incassoTotale: totPeriodo,
