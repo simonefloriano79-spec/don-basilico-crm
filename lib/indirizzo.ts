@@ -8,9 +8,10 @@ export const COMUNI_VICINI = [
 export const senzaAccenti = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 
 const SIGLE: [RegExp, string][] = [
+  [/^c\.?\s*umb(erto)?\b\.?/i, "Corso Umberto"],
   [/^v\.?le\b\.?/i, "Viale"],
   [/^v\.?\s*strd\b\.?|^v\.?\s*strada\b/i, "Strada"],
-  [/^strd\b\.?/i, "Strada"],
+  [/^(strd|stra|str)\b\.?/i, "Strada"],
   [/^v\.?(?=\s)/i, "Via"],
   [/^v\./i, "Via "],
   [/^(p\.?zz?a|pzz|p\.?za|p\.le|piazzale)\b\.?/i, "Piazza"],
@@ -22,11 +23,13 @@ const SIGLE: [RegExp, string][] = [
 // Toglie ciò che serve al fattorino ma confonde le mappe (scala, interno, piano…) e scioglie le sigle.
 export function pulisciIndirizzo(indirizzo: string): string {
   let t = indirizzo.replace(/\s+/g, " ").trim();
-  t = t.replace(/[\s,;-]+\b(scala|sc\.|interno|int\.?|piano|citofono|presso|c\/o)(?=[\s.:\d]|$).*$/i, "").trim();
+  // Solo dopo il civico: «VIA SCALA 3» è il nome della via.
+  t = t.replace(/(\d[\w/]*)[\s,;-]+(scala|sc\.|interno|int\.?|piano|citofono|presso|c\/o)(?=[\s.:\d]|$).*$/i, "$1").trim();
   for (const [da, a] of SIGLE) {
     if (da.test(t)) { t = t.replace(da, a).replace(/\s+/g, " ").trim(); break; }
   }
-  return t;
+  // «STR PROV S SILV» → «Strada Provinciale San Silv».
+  return t.replace(/\bStrada prov\b\.?/i, "Strada Provinciale").replace(/(^|\s)S\.?\s+(?=[A-Za-z]{3})/g, "$1San ");
 }
 
 // Il comune è già scritto in fondo («…, Pescara», «… 76 Silvi»)? «VIA PESCARA 4» no: lì è il nome della via.
@@ -48,4 +51,21 @@ export function parolaDellaVia(indirizzo: string): string | null {
   if (comune) t = t.replace(new RegExp(`${senzaAccenti(comune)}.*$`), "");
   const parole = t.split(/[^a-z]+/).filter((p) => p.length >= 4 && !GENERICHE.has(p));
   return parole.sort((a, b) => b.length - a.length)[0] ?? null;
+}
+
+// Differenza tra due parole (lettere da cambiare): per perdonare gli errori di battitura («MARGERITA», «MILITI»).
+function distanza(a: string, b: string): number {
+  let riga = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    const nuova = [i];
+    for (let j = 1; j <= b.length; j++) nuova[j] = Math.min(nuova[j - 1] + 1, riga[j] + 1, riga[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    riga = nuova;
+  }
+  return riga[b.length];
+}
+
+export function contieneParola(testo: string, parola: string): boolean {
+  const t = senzaAccenti(testo);
+  const ammesse = parola.length >= 8 ? 2 : parola.length >= 5 ? 1 : 0;
+  return t.includes(parola) || t.split(/[^a-z]+/).some((p) => distanza(p, parola) <= ammesse);
 }
