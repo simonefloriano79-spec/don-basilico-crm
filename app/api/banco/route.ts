@@ -4,6 +4,7 @@ import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { finestraServizio, giornoServizioOggi } from "@/lib/conti";
 import { venditeBanco } from "@/lib/banco-db";
+import { sommaTranci, tranciVenduti } from "@/lib/tranci-venduti";
 import { SEDI_BANCO, pezziBanco, quantitaValide, totaleBanco } from "@/lib/banco";
 
 export const dynamic = "force-dynamic";
@@ -24,6 +25,8 @@ export async function GET(req: NextRequest) {
   const sedeId = req.nextUrl.searchParams.get("sedeId");
   if (!sedeId || !puo(user, sedeId)) return negato();
   const { inizio, fine } = finestraServizio(giornoServizioOggi());
+  // conta=1: i tranci venduti stasera (banco + ordini), per il contatore in cassa.
+  if (req.nextUrl.searchParams.get("conta")) return NextResponse.json(sommaTranci(await tranciVenduti(inizio, fine, sedeId)));
   return NextResponse.json(await venditeBanco(inizio, fine, sedeId));
 }
 

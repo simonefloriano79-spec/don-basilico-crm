@@ -5,6 +5,7 @@ import { prisma } from "@/lib/prisma";
 import { finestraServizio, giornoServizioOggi } from "@/lib/conti";
 import { pizzeJePerSede, pizzePerSede } from "@/lib/pizze-fatte";
 import { venditeBanco } from "@/lib/banco-db";
+import { sommaTranci, tranciVenduti } from "@/lib/tranci-venduti";
 
 export async function GET(req: NextRequest) {
   const session = await getServerSession(authOptions);
@@ -56,6 +57,9 @@ export async function GET(req: NextRequest) {
   const bancoDi = (id?: string) => vendite.filter((v) => !id || v.sedeId === id).reduce((a, v) => a + v.totale, 0);
   const incassoOggi = ordiniOggi.reduce((acc, o) => acc + parseFloat(o.totale.toString()), 0) + bancoDi();
 
+  // Tranci della serata (banco + ordini). Mai bloccanti per il resto.
+  const tranci = await tranciVenduti(oggi, undefined, sedeFilter).catch(() => []);
+
   const sediStats = sedi.map((s) => {
     const ord = s.ordini;
     const pn = pizzeNostre.get(s.id)?.pizze ?? 0, pj = pizzeJe.get(s.id) ?? 0;
@@ -70,6 +74,7 @@ export async function GET(req: NextRequest) {
       pronti: ord.filter((o) => o.stato === "pronto").length,
       incassoOggi: ord.reduce((acc, o) => acc + parseFloat(o.totale.toString()), 0) + bancoDi(s.id),
       incassoBanco: bancoDi(s.id),
+      tranci: sommaTranci(tranci.filter((t) => t.sedeId === s.id)),
       totaleOrdiniOggi: ord.length,
       canali: {
         online: ord.filter((o) => o.canale === "online").length,
@@ -87,6 +92,7 @@ export async function GET(req: NextRequest) {
     online,
     sediStats,
     totali: {
+      tranci: sommaTranci(tranci),
       pizzeNostre: pizzeTotNostre, pizzeJustEat: pizzeTotJe, pizzeTotali: pizzeTotNostre + pizzeTotJe,
       ordiniOggi: ordiniOggi.length,
       incasso: incassoOggi,
