@@ -19,6 +19,7 @@ import { prezzoAggiunte } from "@/lib/compensazione";
 import { scontoCassaValido } from "@/lib/sconto-cassa";
 import Banco from "@/components/cassa/Banco";
 import { SEDI_BANCO, TRANCI, idTrancio } from "@/lib/banco";
+import { ID_COPERTO, NOME_COPERTO, PREZZO_COPERTO, SEDI_COPERTO, copertiValidi, eCoperto } from "@/lib/coperto";
 
 const CAT_LABEL: Record<string, string> = {
   pizze_rosse: "Pizze rosse", pizze_bianche: "Pizze bianche", calzoni: "Calzoni",
@@ -450,10 +451,11 @@ const MESSAGGI_DOMICILIO = ["Resto a 50 euro", "Citofono rotto, chiamare", "Chia
 // Il domicilio di solito arriva per telefono, il resto da chi è in pizzeria: quel tasto sta a sinistra ed è già scelto.
 const canalePredefinito = (tipo: string): "walk_in" | "telefono" => (tipo === "domicilio" ? "telefono" : "walk_in");
 
-function CartContents({ cart, setCart, canale, setCanale, tipo, setTipo, tavolo, setTavolo, clienteNome, setClienteNome, clienteTel, setClienteTel, clienteIndirizzo, setClienteIndirizzo, nomeCitofono, setNomeCitofono, note, setNote, costoConsegna, setCostoConsegna, sconto, setSconto, oraConsegna, modConsegna, onApriOrario, onModifica, onScegliCliente, noteDomicilio, setNoteDomicilio, metodoPagamento, setMetodoPagamento, onConferma, loading, justSent, inModifica, onEsciModifica, ripresa, onCancellaBozza, onBanco }: any) {
+function CartContents({ cart, setCart, canale, setCanale, tipo, setTipo, tavolo, setTavolo, clienteNome, setClienteNome, clienteTel, setClienteTel, clienteIndirizzo, setClienteIndirizzo, nomeCitofono, setNomeCitofono, note, setNote, costoConsegna, setCostoConsegna, sconto, setSconto, oraConsegna, modConsegna, onApriOrario, onModifica, onScegliCliente, noteDomicilio, setNoteDomicilio, metodoPagamento, setMetodoPagamento, onConferma, loading, justSent, inModifica, onEsciModifica, ripresa, onCancellaBozza, onBanco, conCoperto, coperti, setCoperti }: any) {
   // Che tastierino aprire su questo campo (components/tastiera): lettere o solo numeri.
   const tast = (m: ModoTastiera) => ({ "data-tast": m, inputMode: (m === "n" ? "numeric" : "text") as "numeric" | "text", autoComplete: SENZA_COMPILAZIONE });
-  const subtotale = cart.reduce((a: number, c: CartItem) => a + c.prezzoTotaleItem * c.qty, 0);
+  const totCoperto = conCoperto ? coperti * PREZZO_COPERTO : 0;
+  const subtotale = cart.reduce((a: number, c: CartItem) => a + c.prezzoTotaleItem * c.qty, 0) + totCoperto;
   const consegna = tipo === "domicilio" ? (parseFloat(costoConsegna) || 0) : 0;
   const scontato = scontoCassaValido(sconto, subtotale + consegna);
   const totale = subtotale + consegna - scontato;
@@ -524,6 +526,18 @@ function CartContents({ cart, setCart, canale, setCanale, tipo, setTipo, tavolo,
         </div>
         {tipo === "tavolo" && (
           <input {...tast("t")} style={{ ...fieldSt, borderColor: "var(--accent-border)", fontWeight: 600 }} placeholder="Tavolo * (numero o nome)" value={tavolo} onChange={inMaius(setTavolo)} />
+        )}
+        {/* Coperto: si parte da zero e le persone vanno contate prima di confermare (rosso finché non lo si fa). */}
+        {conCoperto && (
+          <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "8px 12px", borderRadius: 9, border: `1px solid ${coperti ? "var(--accent-border)" : "var(--danger-border)"}`, background: coperti ? "var(--accent-bg-2)" : "var(--danger-bg)" }}>
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <div style={{ fontSize: 13, fontWeight: 600, color: "var(--text)" }}>Coperto *</div>
+              <div style={{ fontSize: 11, color: coperti ? "var(--text-3)" : "var(--danger)" }}>{coperti ? `${euro(PREZZO_COPERTO)} a persona` : "Quante persone?"}</div>
+            </div>
+            <button type="button" aria-label="Una persona in meno" onClick={() => setCoperti((n: number) => copertiValidi(n - 1))} style={{ width: 38, height: 38, borderRadius: 8, border: "1px solid var(--border)", background: "#fff", color: "var(--text)", fontSize: 19, cursor: "pointer" }}>−</button>
+            <span className="num" style={{ fontSize: 18, fontWeight: 600, minWidth: 24, textAlign: "center" }}>{coperti}</span>
+            <button type="button" aria-label="Una persona in più" onClick={() => setCoperti((n: number) => copertiValidi(n + 1))} style={{ width: 38, height: 38, borderRadius: 8, border: "1px solid var(--border)", background: "#fff", color: "var(--text)", fontSize: 19, cursor: "pointer" }}>+</button>
+          </div>
         )}
         {/* Al domicilio il nome è uno solo: quello sul citofono. */}
         {tipo !== "domicilio" && (
@@ -658,6 +672,12 @@ function CartContents({ cart, setCart, canale, setCanale, tipo, setTipo, tavolo,
             }}>{m === "contanti" ? "Contanti" : "POS"}</button>
           ))}
         </div>
+        {totCoperto > 0 && (
+          <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 6 }}>
+            <span style={{ fontSize: 12.5, color: "var(--text-muted)" }}>Coperto × {coperti}</span>
+            <span className="num" style={{ fontSize: 12.5, color: "var(--text-2)" }}>{euro(totCoperto)}</span>
+          </div>
+        )}
         {consegna > 0 && (
           <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 6 }}>
             <span style={{ fontSize: 12.5, color: "var(--text-muted)" }}>Consegna</span>
@@ -706,6 +726,7 @@ export default function NuovoOrdinePage() {
   const [canale, setCanale] = useState<"walk_in" | "telefono">("walk_in");
   const [tipo, setTipo] = useState<"asporto" | "domicilio" | "tavolo">("asporto");
   const [tavolo, setTavolo] = useState("");
+  const [coperti, setCoperti] = useState(0); // persone al tavolo, dove si paga il coperto
   const [clienteNome, setClienteNome] = useState("");
   const [clienteTel, setClienteTel] = useState("");
   const [clienteIndirizzo, setAddr] = useState("");
@@ -825,6 +846,7 @@ export default function NuovoOrdinePage() {
       setCart(b.cart as CartItem[]); setCanale(b.canale); setTipo(b.tipo); setTavolo(b.tavolo); setClienteNome(b.clienteNome);
       setClienteTel(b.clienteTel); setAddr(b.clienteIndirizzo); setNomeCitofono(b.nomeCitofono); setCostoConsegna(b.costoConsegna); setSconto(b.sconto ?? "");
       setNote(b.note); setNoteDomicilio(b.noteDomicilio); setOraConsegna(b.oraConsegna); setModConsegna(b.modConsegna);
+      setCoperti(copertiValidi(b.coperti));
       setMetodoPagamento(b.metodoPagamento); setDomandeFatte(b.domandeFatte ?? []);
       setRipresa(b.daControllare ? "controlla" : "ripreso");
       toast(b.daControllare ? "Ordine ripreso: controlla in «Ordini» che non ci sia già" : "Ordine in corso ripreso", { id: "bozza", duration: 5000 });
@@ -835,15 +857,15 @@ export default function NuovoOrdinePage() {
   useEffect(() => {
     if (!bozzaSede || bozzaSede !== sedeSelezionata || ordineMod || inviatoRef.current || urlDiModifica()) return;
     salvaBozza(bozzaSede, {
-      cart, canale, tipo, tavolo, clienteNome, clienteTel, clienteIndirizzo, nomeCitofono, costoConsegna, sconto, note, noteDomicilio,
+      cart, canale, tipo, tavolo, coperti, clienteNome, clienteTel, clienteIndirizzo, nomeCitofono, costoConsegna, sconto, note, noteDomicilio,
       oraConsegna, modConsegna, metodoPagamento, domandeFatte, daControllare: loading || ripresa === "controlla",
     });
-  }, [bozzaSede, sedeSelezionata, ordineMod, cart, canale, tipo, tavolo, clienteNome, clienteTel, clienteIndirizzo, nomeCitofono,
+  }, [bozzaSede, sedeSelezionata, ordineMod, cart, canale, tipo, tavolo, coperti, clienteNome, clienteTel, clienteIndirizzo, nomeCitofono,
     costoConsegna, sconto, note, noteDomicilio, oraConsegna, modConsegna, metodoPagamento, domandeFatte, loading, ripresa]);
 
   // Tutto da capo: dopo la conferma, oppure col tasto «Cancella» sull'ordine ripreso.
   const svuotaOrdine = () => {
-    setCart([]); setTavolo(""); setClienteNome(""); setClienteTel(""); setAddr(""); setNomeCitofono(""); setCostoConsegna("1.50"); setSconto("");
+    setCart([]); setTavolo(""); setCoperti(0); setClienteNome(""); setClienteTel(""); setAddr(""); setNomeCitofono(""); setCostoConsegna("1.50"); setSconto("");
     setNote(""); setNoteDomicilio(""); setOraConsegna(""); setModConsegna(""); setMetodoPagamento(""); setDomandeFatte([]);
     setRipresa(""); setShowCart(false); setCanale(canalePredefinito(tipo));
   };
@@ -854,7 +876,7 @@ export default function NuovoOrdinePage() {
     if (!ordineMod) return;
     const iv = setInterval(() => {
       if (new URLSearchParams(window.location.search).get("modifica")) return;
-      setOrdineMod(null); setModCaricata(false); setCart([]); setTavolo(""); setClienteNome(""); setClienteTel(""); setAddr("");
+      setOrdineMod(null); setModCaricata(false); setCart([]); setTavolo(""); setCoperti(0); setClienteNome(""); setClienteTel(""); setAddr("");
       setNomeCitofono(""); setCostoConsegna("1.50"); setSconto(""); setNote(""); setNoteDomicilio(""); setOraConsegna(""); setModConsegna(""); setMetodoPagamento("");
       setCanale("walk_in"); setTipo("asporto"); setShowCart(false);
       setRipresa(""); setBozzaSede("");
@@ -869,7 +891,8 @@ export default function NuovoOrdinePage() {
     setModCaricata(true);
     (async () => {
       const impasti: ImpastoCassa[] = await fetch(`/api/impasti?sedeId=${ordineMod.sedeId}`).then((r) => r.json()).then((d) => d.impasti ?? []).catch(() => []);
-      const righe: CartItem[] = (ordineMod.items ?? []).map((it: any): CartItem => {
+      setCoperti(copertiValidi((ordineMod.items ?? []).filter(eCoperto).reduce((a: number, it: any) => a + it.quantita, 0)));
+      const righe: CartItem[] = (ordineMod.items ?? []).filter((it: any) => !eCoperto(it)).map((it: any): CartItem => {
         const prezzoRiga = parseFloat(it.prezzoSnapshot) || 0;
         const m = it.menuItemId ? menuItems.find((x) => x.id === it.menuItemId) : null;
         const noteRiga: string = it.noteItem ?? "";
@@ -942,7 +965,9 @@ export default function NuovoOrdinePage() {
     && (!isSezionePizze || m.nome.toLowerCase().includes(cercaPizza.toLowerCase())))
     .sort((a, b) => a.nome.localeCompare(b.nome, "it", { sensitivity: "base" }));
   const cartQty = cart.reduce((a, c) => a + c.qty, 0);
-  const subtotale = cart.reduce((a, c) => a + c.prezzoTotaleItem * c.qty, 0);
+  const conCoperto = tipo === "tavolo" && SEDI_COPERTO.includes(sedi.find((s) => s.id === sedeSelezionata)?.slug);
+  const totCoperto = conCoperto ? coperti * PREZZO_COPERTO : 0;
+  const subtotale = cart.reduce((a, c) => a + c.prezzoTotaleItem * c.qty, 0) + totCoperto;
   const deliveryFee = tipo === "domicilio" ? (parseFloat(costoConsegna) || 0) : 0;
   const scontato = scontoCassaValido(sconto, subtotale + deliveryFee);
   const totale = subtotale + deliveryFee - scontato;
@@ -972,6 +997,7 @@ export default function NuovoOrdinePage() {
   const confermaOrdine = () => {
     if (!cart.length) return toast.error("Aggiungi almeno un prodotto");
     if (tipo === "tavolo" && !tavolo.trim()) return toast.error("Indica il tavolo (numero o nome)");
+    if (conCoperto && !coperti) return toast.error("Coperto: scegli quante persone sono");
     const cat = ordineMod ? null : prossimaDomanda(domandeFatte); // modificando un ordine non si ripetono le domande fritto/bevanda
     if (cat) { setDomandaAperta(cat); return; }
     inviaOrdine();
@@ -989,6 +1015,7 @@ export default function NuovoOrdinePage() {
   const inviaOrdine = async () => {
     if (!cart.length) return toast.error("Aggiungi almeno un prodotto");
     if (tipo === "tavolo" && !tavolo.trim()) return toast.error("Indica il tavolo (numero o nome)");
+    if (conCoperto && !coperti) return toast.error("Coperto: scegli quante persone sono");
     // Da telefono/tablet non si stampa: la comanda esce dal PC con la stampa automatica attiva.
     const stampaQui = typeof window !== "undefined" && window.innerWidth > 900;
     setLoading(true);
@@ -1020,7 +1047,7 @@ export default function NuovoOrdinePage() {
         metodoPagamento: metodoPagamento || null,
         costoConsegna: deliveryFee,
         sconto: scontato,
-        items: cart.map((c) => c.conservaRigaId ? { conservaRigaId: c.conservaRigaId, quantita: c.qty } : ({
+        items: [...cart.map((c) => c.conservaRigaId ? { conservaRigaId: c.conservaRigaId, quantita: c.qty } : ({
           menuItemId: c.menuItemId,
           nomeSnapshot: c.nome + (c.ingredientiAggiunti.length ? ` +${c.ingredientiAggiunti.map((i) => i.nome).join("+")}` : "") + (c.ingredientiRimossi.length ? ` -${c.ingredientiRimossi.map((i) => i.nome).join("-")}` : ""),
           quantita: c.qty,
@@ -1031,6 +1058,7 @@ export default function NuovoOrdinePage() {
           ...(c.combo ? { comboScelte: c.combo.scelte } : {}),
           ...(c.taglia === "maxi" ? { taglia: "maxi" } : c.taglia === "baby" ? { taglia: "baby" } : {}),
         })),
+        ...(conCoperto && coperti ? [{ menuItemId: ID_COPERTO, nomeSnapshot: NOME_COPERTO, quantita: coperti }] : [])],
       }),
     });
     if (res.ok && !ordineMod) { inviatoRef.current = true; cancellaBozza(sedeSelezionata); }
@@ -1050,7 +1078,7 @@ export default function NuovoOrdinePage() {
       if (stampaQui) await stampaBrowser({
         numero: ordine.numeroOrdine, ordineId: ordine.id, sede: nomeSede, canale, tipo, tavolo: tipo === "tavolo" ? tavolo.trim() : undefined, cliente: clienteNome || (tipo === "tavolo" ? `Tavolo ${tavolo.trim()}` : "Cliente anonimo"), telefono: clienteTel, indirizzo: clienteIndirizzo,
         nomeCitofono: tipo === "domicilio" ? (nomeCitofono || clienteNome || undefined) : undefined,
-        items: cart.map((c) => ({
+        items: [...cart.map((c) => ({
           nome: c.nome, qty: c.qty, prezzo: c.prezzoTotaleItem,
           note: [
             c.combo?.dettaglio ?? "",
@@ -1059,7 +1087,7 @@ export default function NuovoOrdinePage() {
             c.ingredientiAggiunti.length ? `Con: ${c.ingredientiAggiunti.map((i) => i.nome).join(", ")}` : "",
             c.noteItem,
           ].filter(Boolean).join(" | ") || undefined,
-        })),
+        })), ...(conCoperto && coperti ? [{ nome: NOME_COPERTO, qty: coperti, prezzo: PREZZO_COPERTO }] : [])],
         totale, costoConsegna: deliveryFee, scontoCassa: scontato || undefined, note,
         noteDomicilio: tipo === "domicilio" ? noteDomicilio : undefined,
         oraConsegnaComunicata: conOrario ? oraConsegna || undefined : undefined,
@@ -1098,6 +1126,7 @@ export default function NuovoOrdinePage() {
 
   const cartProps = {
     onBanco: haBanco ? () => { setShowCart(false); setBanco(true); } : undefined,
+    conCoperto, coperti, setCoperti,
     cart, setCart, canale, setCanale, tipo, setTipo, tavolo, setTavolo, clienteNome, setClienteNome, clienteTel, setClienteTel,
     clienteIndirizzo, setClienteIndirizzo: setAddr, nomeCitofono, setNomeCitofono, note, setNote, costoConsegna, setCostoConsegna, sconto, setSconto,
     oraConsegna, modConsegna, onApriOrario: () => setShowOrarioModal(true),

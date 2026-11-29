@@ -6,6 +6,7 @@ import toast from "react-hot-toast";
 import { stampaBrowser } from "@/lib/print";
 import { nomeOrdine, nomePerComanda, ordineApiPerStampa } from "@/lib/ordine-utils";
 import { richiedeAccettazione } from "@/lib/accettazione";
+import { eCoperto } from "@/lib/coperto";
 
 const CANALE_LABEL: Record<string, string> = { online: "online", telefono: "telefono", walk_in: "walk-in" };
 
@@ -147,7 +148,7 @@ export default function KDSPage() {
                   <div style={{ fontSize: 12, color: "var(--text-muted)", marginBottom: 8 }}>
                     {nomeOrdine(ordine)}{ordine.clienteTelefono && ` · ${ordine.clienteTelefono}`}
                   </div>
-                  {(ordine.items ?? []).map((item: any, i: number) => (
+                  {(ordine.items ?? []).filter((item: any) => !eCoperto(item)).map((item: any, i: number) => (
                     <div key={i} style={{ display: "flex", gap: 8, padding: "6px 0", borderTop: i > 0 ? "1px solid var(--border-faint)" : "none" }}>
                       <span className="num" style={{ fontFamily: "var(--font-display)", fontSize: 16, color: "var(--text)", minWidth: 26 }}>{item.quantita}×</span>
                       <div>
