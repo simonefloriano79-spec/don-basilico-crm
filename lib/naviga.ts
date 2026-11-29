@@ -1,7 +1,7 @@
 // Dove mandare il navigatore del rider: l'indirizzo si cerca DENTRO la zona di consegna della pizzeria, così una via con
 // lo stesso nome in un altro paese non può vincere. Se non si trova niente di sicuro, si manda il testo col comune.
 import { prisma } from "@/lib/prisma";
-import { COMUNI_VICINI, comuneScritto, parolaDellaVia, pulisciIndirizzo, senzaAccenti } from "@/lib/indirizzo";
+import { COMUNI_VICINI, comuneScritto, contieneParola, parolaDellaVia, pulisciIndirizzo, senzaAccenti } from "@/lib/indirizzo";
 
 export type Destinazione = { destinazione: string; esito: "punto" | "via" | "testo"; comune: string | null };
 
@@ -21,15 +21,20 @@ export function testoDiRipiego(indirizzo: string, citta: string): string {
   return comuneScritto(t) ? t : `${t}, ${cittaSede(citta)}`;
 }
 
-async function nellaZona(sedeId: string, lat: number, lng: number): Promise<boolean> {
-  const r = await prisma.$queryRaw<{ dentro: boolean }[]>`
-    SELECT CASE
+// Le zone disegnate sono ritagliate tra pizzerie e dalla cassa si consegna anche appena fuori: contano anche i dintorni.
+const KM_DINTORNI = 8;
+
+async function posizione(sedeId: string, lat: number, lng: number): Promise<"zona" | "dintorni" | "lontano"> {
+  const r = await prisma.$queryRaw<{ dentro: boolean; km: number }[]>`
+    SELECT ST_DistanceSphere(ST_MakePoint(lng::float8, lat::float8), ST_MakePoint(${lng}::float8, ${lat}::float8)) / 1000 AS km,
+    CASE
       WHEN zona IS NOT NULL THEN ST_Contains(zona::geometry, ST_SetSRID(ST_MakePoint(${lng}, ${lat}), 4326))
       ELSE ST_DistanceSphere(ST_MakePoint(lng::float8, lat::float8), ST_MakePoint(${lng}::float8, ${lat}::float8)) <= COALESCE(raggio_km, 5) * 1000
     END AS dentro
     FROM sedi_copertura WHERE sede_id = ${sedeId}::uuid`;
-  // Sede senza zona disegnata: si accetta ciò che sta nei dintorni (area di Pescara e Chieti).
-  return r.length ? !!r[0].dentro : lat > 42.25 && lat < 42.6 && lng > 13.95 && lng < 14.35;
+  // Sede senza zona disegnata: si accetta ciò che sta nell'area di Pescara e Chieti.
+  if (!r.length) return lat > 42.25 && lat < 42.6 && lng > 13.95 && lng < 14.35 ? "dintorni" : "lontano";
+  return r[0].dentro ? "zona" : Number(r[0].km) <= KM_DINTORNI ? "dintorni" : "lontano";
 }
 
 async function cercaGoogle(testo: string): Promise<any[]> {
@@ -59,24 +64,32 @@ export async function destinazioneConsegna(indirizzo: string, sede: { id: string
   const tentativi = comuneScritto(pulito) ? [pulito] : [`${pulito}, ${citta}`, pulito, ...vicini.map((c) => `${pulito}, ${c}`)];
 
   let soloVia: Destinazione | null = null;
+  let vicino: Destinazione | null = null; // fuori zona ma nei dintorni della pizzeria
   try {
-    for (const testo of tentativi) {
-      for (const r of await cercaGoogle(testo)) {
+    for (let giro = 0; giro < tentativi.length; giro++) {
+      for (const r of await cercaGoogle(tentativi[giro])) {
         const tipi: string[] = r.types ?? [];
         if (!tipi.some((t) => TIPI_VIA.includes(t))) continue;
-        if (parola && !senzaAccenti(r.formatted_address ?? "").includes(parola)) continue;
+        if (parola && !contieneParola(r.formatted_address ?? "", parola)) continue;
         const { lat, lng } = r.geometry.location;
-        if (!(await nellaZona(sede.id, lat, lng))) continue;
+        const dove = await posizione(sede.id, lat, lng);
+        if (dove === "lontano") continue;
         const comune = comuneDi(r);
         const preciso = tipi.some((t) => TIPI_PUNTO.includes(t)) || ["ROOFTOP", "RANGE_INTERPOLATED"].includes(r.geometry.location_type);
-        if (preciso) return { destinazione: `${lat},${lng}`, esito: "punto", comune };
         // Trovata solo la via: si tiene il civico scritto in cassa e si aggiunge il comune giusto.
-        soloVia ??= { destinazione: comuneScritto(pulito) || !comune ? pulito : `${pulito}, ${comune}`, esito: "via", comune };
+        const trovato: Destinazione = preciso
+          ? { destinazione: `${lat},${lng}`, esito: "punto", comune }
+          : { destinazione: comuneScritto(pulito) || !comune ? pulito : `${pulito}, ${comune}`, esito: "via", comune };
+        if (dove === "dintorni") vicino ??= trovato;
+        else if (preciso) return trovato;
+        else soloVia ??= trovato;
       }
       if (soloVia) return soloVia;
+      // Dopo due tentativi senza nulla in zona basta il risultato vicino (non serve interrogare altri comuni).
+      if (vicino && giro >= 1) return vicino;
     }
   } catch (e: any) {
     console.error("Navigazione: ricerca indirizzo non riuscita:", e?.message ?? e);
   }
-  return ripiego;
+  return soloVia ?? vicino ?? ripiego;
 }
