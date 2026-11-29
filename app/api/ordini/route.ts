@@ -5,7 +5,28 @@ import { prisma } from "@/lib/prisma";
 import { prossimoNumeroOrdine } from "@/lib/numero-ordine";
 import { prezzaRigheCassa } from "@/lib/ordini-cassa";
 import { scontoCassaValido } from "@/lib/sconto-cassa";
-// GET /api/ordini
+import { dataValida, finestraServizio, giornoServizioOggi } from "@/lib/conti";
+import { FILTRO_ACCETTAZIONE } from "@/lib/accettazione";
+// Filtro per serata (dalle 5:00 alle 5:00). Per quella di oggi restano visibili anche le prenotazioni per oggi fatte prima
+// e gli ordini online ancora da accettare: non devono mai sparire. Per le serate passate conta quando l'ordine è nato.
+function filtroGiorno(giorno: string | null) {
+  if (giorno !== "oggi" && !dataValida(giorno)) return {};
+  const oggi = giornoServizioOggi();
+  const scelto = dataValida(giorno) ? giorno : oggi;
+  const { inizio, fine } = finestraServizio(scelto);
+  const quando = { gte: inizio, lt: fine };
+  if (scelto !== oggi) return { createdAt: quando };
+  return {
+    OR: [
+      { createdAt: quando },
+      { oraConsegnaComunicata: quando },
+      { oraRichiesta: quando },
+      { stato: "nuovo" as const, createdAt: { gte: new Date(inizio.getTime() - 86400000) }, ...FILTRO_ACCETTAZIONE },
+    ],
+  };
+}
+
+// GET /api/ordini?giorno=oggi|YYYY-MM-DD
 export async function GET(req: NextRequest) {
   const session = await getServerSession(authOptions);
   if (!session) return NextResponse.json({ error: "Non autorizzato" }, { status: 401 });
@@ -25,6 +46,7 @@ export async function GET(req: NextRequest) {
       ...(sedeFilter && { sedeId: sedeFilter }),
       ...(stato && { stato: stato as any }),
       ...(canale && { canale: canale as any }),
+      ...filtroGiorno(searchParams.get("giorno")),
     },
     include: {
       items: true,

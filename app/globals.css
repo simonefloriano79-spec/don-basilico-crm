@@ -161,8 +161,7 @@ html { overflow-x: hidden; }
   .dash-ordine { gap: 8px !important; }
   .ord-num, .ord-sede { display: none !important; }
   .kds-grid { grid-template-columns: 1fr !important; }
-  .ordini-table-desktop { display: none !important; }
-  .ordini-cards-mobile { display: flex !important; flex-direction: column; gap: 8px; }
+  .ordini-colonne { grid-template-columns: minmax(0, 1fr) !important; }
   .ordini-detail-panel {
     position: fixed !important; inset: 0 !important;
     width: 100% !important; height: 100% !important; max-height: 100% !important;
@@ -174,7 +173,6 @@ html { overflow-x: hidden; }
   .mobile-nav { display: none !important; }
   .sidebar-desktop { display: flex !important; }
   .cart-mobile-fab { display: none !important; }
-  .ordini-cards-mobile { display: none !important; }
   .menu-cards-mobile { display: none !important; }
 }
 
@@ -184,3 +182,6 @@ html.tastierino-aperto .accesso-tastierino { padding-bottom: 360px; }
 html.tastierino-aperto .con-tastierino { padding-top: 8px !important; padding-bottom: 372px !important; }
 html.tastierino-aperto .via-col-tastierino { display: none !important; }
 html.tastierino-aperto .con-tastierino > * { max-height: calc(100vh - 384px) !important; overflow-y: auto !important; }
+
+/* Pagina Ordini: asporto e domicilio affiancati (sul telefono una sotto l'altra). */
+.ordini-colonne { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; align-items: start; }

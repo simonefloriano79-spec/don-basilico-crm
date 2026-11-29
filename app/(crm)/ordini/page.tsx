@@ -8,6 +8,7 @@ import { stampaBrowser } from "@/lib/print";
 import { nomeOrdine, nomePerComanda, ordineApiPerStampa } from "@/lib/ordine-utils";
 import { pesoRiga } from "@/lib/peso-pizze";
 import { richiedeAccettazione } from "@/lib/accettazione";
+import { giornoServizioOggi } from "@/lib/conti";
 import { RegistroOnline } from "./RegistroOnline";
 import CampoOra from "@/components/tastiera/CampoOra";
 
@@ -113,6 +114,8 @@ export default function OrdiniPage() {
   const [sediOnline, setSediOnline] = useState<{ id: string; nome: string; ordiniOnlineAttivi: boolean }[]>([]);
   const [versioneRegistro, setVersioneRegistro] = useState(0);
   const [ricerca, setRicerca] = useState("");
+  // Serata da guardare: vuoto = quella in corso (cambia da sola alle 5:00); una data per cercare gli ordini vecchi.
+  const [giorno, setGiorno] = useState("");
   const [selezionato, setSelezionato] = useState<any>(null);
   const [orarioConferma, setOrarioConferma] = useState("");
   const [avvisaSms, setAvvisaSms] = useState(true);
@@ -120,12 +123,12 @@ export default function OrdiniPage() {
   const [carico, setCarico] = useState<{ usati: number; capacita: number; finestraMin: number } | null>(null);
 
   const caricaOrdini = useCallback(async () => {
-    const qs = new URLSearchParams({ limit: "80" });
+    const qs = new URLSearchParams({ limit: "500", giorno: giorno || "oggi" });
     if (isSuperAdmin && sedeParam) qs.set("sedeId", sedeParam);
     const res = await fetch(`/api/ordini?${qs}`);
     const data = await res.json();
     setOrdini(Array.isArray(data) ? data : []);
-  }, [isSuperAdmin, sedeParam]);
+  }, [isSuperAdmin, sedeParam, giorno]);
 
   useEffect(() => { caricaOrdini(); }, [caricaOrdini]);
 
@@ -351,6 +354,15 @@ export default function OrdiniPage() {
         )}
         {soloOnline && sediOnline.length > 0 && <RegistroOnline versione={versioneRegistro} superAdmin={isSuperAdmin} />}
         {/* Filtri */}
+        <div style={{ display: "flex", gap: 8, marginBottom: 10, alignItems: "center", flexWrap: "wrap" }}>
+          <span style={{ fontSize: 13, fontWeight: 600, color: giorno ? "var(--danger)" : "var(--text)" }}>
+            {giorno ? "Ordini del" : "Ordini di oggi"}
+          </span>
+          <input type="date" aria-label="Cerca gli ordini di un altro giorno" value={giorno || giornoServizioOggi()} max={giornoServizioOggi()}
+            onChange={(e) => { const g = e.target.value; setGiorno(!g || g === giornoServizioOggi() ? "" : g); setSelezionato(null); }}
+            style={{ padding: "8px 10px", border: `1px solid ${giorno ? "var(--danger-border)" : "var(--border)"}`, borderRadius: 9, fontSize: 12.5, background: "#fff", fontFamily: "var(--font-ui)" }} />
+          {giorno && <button onClick={() => { setGiorno(""); setSelezionato(null); }} style={{ ...chipStyle(true) }}>Torna a oggi</button>}
+        </div>
         <div style={{ display: "flex", gap: 8, marginBottom: 16, alignItems: "center", flexWrap: "wrap" }}>
           <div style={{ display: "flex", gap: 6, overflowX: "auto", paddingBottom: 2 }}>
             {nDaAccettare > 0 && (
@@ -379,95 +391,56 @@ export default function OrdiniPage() {
           </div>
         </div>
 
-        <div className="ordini-table-desktop" style={{ background: "var(--surface)", border: "1px solid var(--border)", borderRadius: 14, overflow: "hidden" }}>
-          <table style={{ width: "100%", borderCollapse: "collapse" }}>
-            <thead>
-              <tr style={{ background: "var(--surface-muted)" }}>
-                {["Ordine", "Ora", "Cliente", "Canale", ...(isSuperAdmin ? ["Sede"] : []), "Stato", "Totale"].map((h) => (
-                  <th key={h} style={{ padding: "11px 14px", textAlign: "left", fontSize: 9.5, letterSpacing: 1.7, textTransform: "uppercase", color: "var(--text-muted)", fontWeight: 500, whiteSpace: "nowrap" }}>{h}</th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {visibili.length === 0 ? (
-                <tr><td colSpan={isSuperAdmin ? 7 : 6} style={{ textAlign: "center", padding: 44, color: "var(--text-muted)", fontSize: 13 }}>Nessun ordine con questi filtri</td></tr>
-              ) : visibili.map((o) => (
-                <tr
+        {/* Due colonne: a sinistra asporto (con i tavoli, dove ci sono), a destra domicilio. */}
+        <div className="ordini-colonne">
+          {[
+            { titolo: visibili.some((o) => o.tipo === "tavolo") ? "Asporto e tavolo" : "Asporto", lista: visibili.filter((o) => o.tipo !== "domicilio") },
+            { titolo: "Domicilio", lista: visibili.filter((o) => o.tipo === "domicilio") },
+          ].map((colonna) => (
+            <div key={colonna.titolo === "Domicilio" ? "domicilio" : "asporto"} style={{ minWidth: 0, display: "flex", flexDirection: "column", gap: 8 }}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", padding: "0 4px 6px", borderBottom: "2px solid var(--text)" }}>
+                <span style={{ fontFamily: "var(--font-display)", fontSize: 18, color: "var(--text)" }}>{colonna.titolo}</span>
+                <span className="num" style={{ fontSize: 14, fontWeight: 600, color: "var(--text-2)" }}>{colonna.lista.length}</span>
+              </div>
+              {colonna.lista.length === 0 ? (
+                <div style={{ textAlign: "center", padding: 32, color: "var(--text-muted)", fontSize: 13, background: "var(--surface)", border: "1px solid var(--border)", borderRadius: 12 }}>
+                  Nessun ordine
+                </div>
+              ) : colonna.lista.map((o) => (
+                <div
                   key={o.id}
                   onClick={() => caricaDettaglio(o.id)}
                   style={{
-                    borderTop: "1px solid var(--border-soft)", cursor: "pointer",
-                    background: selezionato?.id === o.id ? "var(--surface-muted)" : "transparent",
+                    background: selezionato?.id === o.id ? "var(--surface-muted)" : "var(--surface)",
+                    border: `1px solid ${selezionato?.id === o.id ? "var(--text)" : "var(--border)"}`, borderRadius: 12, padding: "12px 14px", cursor: "pointer",
                   }}
                 >
-                  <td className="num" style={{ padding: "13px 14px", fontSize: 13.5, fontWeight: 500, color: "var(--text)" }}>#{o.numeroOrdine}</td>
-                  <td className="num" style={{ padding: "13px 14px", fontSize: 12.5, color: "var(--text-3)" }}>
-                    {ora(o.createdAt)}
-                    {orarioRif(o) && <div style={{ fontSize: 11, fontWeight: 600, color: "var(--accent-ink)" }}>per {quando(orarioRif(o)!)}</div>}
-                  </td>
-                  <td style={{ padding: "13px 14px" }}>
-                    <div style={{ fontSize: 13.5, fontWeight: 500, color: "var(--text)" }}>{nomeOrdine(o)}</div>
-                    {o.clienteTelefono && <div className="num" style={{ fontSize: 11.5, color: "var(--text-muted)" }}>{o.clienteTelefono}</div>}
-                    <EtichettaTipo o={o} />
-                    {o.tipo === "domicilio" && o.clienteIndirizzo && (
-                      <div style={{ fontSize: 11.5, color: "var(--text-2)", marginTop: 2, maxWidth: 260 }}>
-                        📍 {o.clienteIndirizzo}
-                      </div>
-                    )}
-                  </td>
-                  <td style={{ padding: "13px 14px", fontSize: 12.5, color: "var(--text-3)" }}>{CANALE_LABEL[o.canale]}</td>
-                  {isSuperAdmin && <td style={{ padding: "13px 14px", fontSize: 12.5, color: "var(--text-3)", whiteSpace: "nowrap" }}>{o.sede?.nome?.replace("Don Basilico ", "") ?? "—"}</td>}
-                  <td style={{ padding: "13px 14px" }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 8, flexWrap: "wrap" }}>
+                    <div>
+                      <span className="num" style={{ fontSize: 15, fontWeight: 600, color: "var(--text)" }}>#{o.numeroOrdine}</span>
+                      <span className="num" style={{ fontSize: 12, color: "var(--text-muted)", marginLeft: 8 }}>{ora(o.createdAt)}</span>
+                      {orarioRif(o) && <span className="num" style={{ fontSize: 12.5, fontWeight: 700, color: "var(--accent-ink)", marginLeft: 8 }}>per {quando(orarioRif(o)!)}</span>}
+                    </div>
                     <span style={{
                       display: "inline-flex", alignItems: "center", gap: 5, padding: "3px 10px",
-                      borderRadius: 20, fontSize: 11, fontWeight: 500,
+                      borderRadius: 20, fontSize: 11, fontWeight: 500, flexShrink: 0,
                       background: `${statoColore(o)}14`, color: statoColore(o),
                     }}>{statoEtichetta(o)}</span>
-                  </td>
-                  <td className="num" style={{ padding: "13px 14px", fontSize: 13.5, fontWeight: 500, color: "var(--text)" }}>{euro(parseFloat(o.totale))}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-
-        <div className="ordini-cards-mobile" style={{ display: "none" }}>
-          {visibili.length === 0 ? (
-            <div style={{ textAlign: "center", padding: 44, color: "var(--text-muted)", fontSize: 13, background: "var(--surface)", border: "1px solid var(--border)", borderRadius: 14 }}>Nessun ordine con questi filtri</div>
-          ) : visibili.map((o) => (
-            <div
-              key={o.id}
-              onClick={() => caricaDettaglio(o.id)}
-              style={{
-                background: selezionato?.id === o.id ? "var(--surface-muted)" : "var(--surface)",
-                border: "1px solid var(--border)", borderRadius: 12, padding: "12px 14px", cursor: "pointer",
-              }}
-            >
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 8 }}>
-                <div>
-                  <span className="num" style={{ fontSize: 14, fontWeight: 500, color: "var(--text)" }}>#{o.numeroOrdine}</span>
-                  <span className="num" style={{ fontSize: 12, color: "var(--text-muted)", marginLeft: 8 }}>{ora(o.createdAt)}</span>
+                  </div>
+                  <div style={{ marginTop: 6, fontSize: 13.5, fontWeight: 500, color: "var(--text)", overflowWrap: "anywhere" }}>{nomeOrdine(o)}</div>
+                  {o.clienteTelefono && <div className="num" style={{ fontSize: 11.5, color: "var(--text-muted)" }}>{o.clienteTelefono}</div>}
+                  <EtichettaTipo o={o} />
+                  {o.tipo === "domicilio" && o.clienteIndirizzo && (
+                    <div style={{ fontSize: 11.5, color: "var(--text-2)", marginTop: 2, overflowWrap: "anywhere" }}>📍 {o.clienteIndirizzo}</div>
+                  )}
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, marginTop: 8 }}>
+                    <span style={{ fontSize: 12, color: "var(--text-3)" }}>
+                      {CANALE_LABEL[o.canale]}{isSuperAdmin && o.sede?.nome ? ` · ${o.sede.nome.replace("Don Basilico ", "")}` : ""}
+                    </span>
+                    <span className="num" style={{ fontSize: 14, fontWeight: 600, color: "var(--text)" }}>{euro(parseFloat(o.totale))}</span>
+                  </div>
                 </div>
-                <span style={{
-                  display: "inline-flex", alignItems: "center", gap: 5, padding: "3px 10px",
-                  borderRadius: 20, fontSize: 11, fontWeight: 500, flexShrink: 0,
-                  background: `${statoColore(o)}14`, color: statoColore(o),
-                }}>{statoEtichetta(o)}</span>
-              </div>
-              <div style={{ marginTop: 6, fontSize: 13.5, fontWeight: 500, color: "var(--text)" }}>{nomeOrdine(o)}</div>
-              {o.clienteTelefono && <div className="num" style={{ fontSize: 11.5, color: "var(--text-muted)" }}>{o.clienteTelefono}</div>}
-              <EtichettaTipo o={o} />
-                    {o.tipo === "domicilio" && o.clienteIndirizzo && (
-                      <div style={{ fontSize: 11.5, color: "var(--text-2)", marginTop: 2 }}>
-                        📍 {o.clienteIndirizzo}
-                      </div>
-                    )}
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: 8 }}>
-                <span style={{ fontSize: 12, color: "var(--text-3)" }}>
-                  {CANALE_LABEL[o.canale]}{isSuperAdmin && o.sede?.nome ? ` · ${o.sede.nome.replace("Don Basilico ", "")}` : ""}
-                </span>
-                <span className="num" style={{ fontSize: 13.5, fontWeight: 500, color: "var(--text)" }}>{euro(parseFloat(o.totale))}</span>
-              </div>
+              ))}
             </div>
           ))}
         </div>
