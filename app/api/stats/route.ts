@@ -27,10 +27,10 @@ export async function GET(req: NextRequest) {
       select: { totale: true, canale: true, stato: true, sedeId: true },
     }),
     prisma.ordine.count({
-      where: { ...(sedeFilter && { sedeId: sedeFilter }), stato: { notIn: ["consegnato", "annullato"] } },
+      where: { ...(sedeFilter && { sedeId: sedeFilter }), createdAt: { gte: oggi }, stato: { notIn: ["consegnato", "annullato"] } },
     }),
     prisma.ordine.count({
-      where: { ...(sedeFilter && { sedeId: sedeFilter }), stato: "pronto" },
+      where: { ...(sedeFilter && { sedeId: sedeFilter }), createdAt: { gte: oggi }, stato: "pronto" },
     }),
     prisma.ordine.count({
       where: { ...(sedeFilter && { sedeId: sedeFilter }), canale: "online", createdAt: { gte: oggi } },

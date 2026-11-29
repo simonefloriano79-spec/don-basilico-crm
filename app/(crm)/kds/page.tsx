@@ -37,7 +37,7 @@ export default function KDSPage() {
 
   const carica = useCallback(async () => {
     const sedeParam = user?.ruolo !== "super_admin" && user?.sedeId ? `&sedeId=${user.sedeId}` : "";
-    const res = await fetch(`/api/ordini?limit=100${sedeParam}`);
+    const res = await fetch(`/api/ordini?giorno=oggi&limit=500${sedeParam}`);
     const all = await res.json();
     setOrdini(
       (Array.isArray(all) ? all : [])
