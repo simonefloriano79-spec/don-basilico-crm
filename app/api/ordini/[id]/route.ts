@@ -7,6 +7,7 @@ import { richiedeAccettazione } from "@/lib/accettazione";
 import { inviaPushCliente } from "@/lib/push";
 import { prezzaRigheCassa } from "@/lib/ordini-cassa";
 import { scontoCassaValido } from "@/lib/sconto-cassa";
+import { notaCambioTipo } from "@/lib/cambio-tipo";
 
 // GET /api/ordini/[id]
 export async function GET(req: NextRequest, { params }: { params: { id: string } }) {
@@ -146,8 +147,29 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
     return NextResponse.json({ error: error.message ?? "Prodotto non valido" }, { status: 400 });
   }
 
-  // Tipo e canale restano quelli dell'ordine; stesse regole di un ordine nuovo per consegna, orario e tavolo.
-  const tipo = ordine.tipo;
+  // Il canale resta quello dell'ordine. Il tipo si può cambiare solo tra asporto e domicilio (il cliente richiama:
+  // «passo io» / «portatemela»); il tavolo resta tavolo. Per consegna, orario e tavolo stesse regole di un ordine nuovo.
+  const tipo = body.tipo && body.tipo !== ordine.tipo ? String(body.tipo) : ordine.tipo;
+  const cambiaTipo = tipo !== ordine.tipo;
+  if (cambiaTipo && !(["asporto", "domicilio"].includes(tipo) && ["asporto", "domicilio"].includes(ordine.tipo))) {
+    return NextResponse.json({ error: "Si può cambiare solo tra asporto e domicilio" }, { status: 400 });
+  }
+  if (cambiaTipo && tipo === "domicilio" && !String(clienteIndirizzo ?? "").trim()) {
+    return NextResponse.json({ error: "Scrivi l'indirizzo per la consegna" }, { status: 400 });
+  }
+  // Da domicilio ad asporto: la consegna va tolta anche dall'app dei rider (tabella `consegne`, stesso database),
+  // altrimenti resterebbe nella lista di chi l'ha presa. Se il rider l'ha già chiusa, il cambio non si fa.
+  let riderDaAvvisare: string | null = null;
+  if (cambiaTipo && tipo === "asporto") {
+    const [consegna] = await prisma.$queryRaw<{ stato: string; nome: string | null }[]>`
+      SELECT c.stato::text AS "stato", f.nome FROM consegne c LEFT JOIN fattorini f ON f.id = c.fattorino_id
+      WHERE c.ordine_id = ${ordine.id}::uuid
+    `;
+    if (consegna?.stato === "consegnata") {
+      return NextResponse.json({ error: `Questa consegna risulta già fatta${consegna.nome ? ` da ${consegna.nome}` : ""}: non si può cambiare in asporto` }, { status: 409 });
+    }
+    riderDaAvvisare = consegna?.nome ?? null;
+  }
   const costoConsegnaFinale = tipo === "domicilio" ? Math.max(0, parseFloat(costoConsegna) || 0) : 0;
   const lordo = Math.round((esito.totale + costoConsegnaFinale) * 100) / 100;
   const scontoCassa = scontoCassaValido(body.sconto ?? ordine.scontoCassa, lordo);
@@ -167,6 +189,7 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
     const o = await tx.ordine.update({
       where: { id: ordine.id },
       data: {
+        tipo: tipo as any,
         stato: nuovoStato,
         // stampato = true solo se questa schermata stampa da sé la nuova comanda; altrimenti la ripresa la stampa automatica del PC.
         stampato: stampato === true,
@@ -188,11 +211,16 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
       },
       include: { items: true, sede: { select: { nome: true } } },
     });
-    await tx.ordineStatoLog.create({ data: { ordineId: ordine.id, stato: nuovoStato, utenteId: user.id, note: "Ordine modificato dalla cassa" } });
+    // Nello storico resta chi ha cambiato il tipo e quando (il totale cambia con il costo di consegna).
+    const nota = cambiaTipo ? notaCambioTipo(ordine.tipo, tipo) : "Ordine modificato dalla cassa";
+    await tx.ordineStatoLog.create({ data: { ordineId: ordine.id, stato: nuovoStato, utenteId: user.id, note: nota } });
+    if (cambiaTipo && tipo === "asporto") {
+      await tx.$executeRaw`DELETE FROM consegne WHERE ordine_id = ${ordine.id}::uuid AND stato::text <> 'consegnata'`;
+    }
     return o;
   });
 
-  return NextResponse.json(aggiornato);
+  return NextResponse.json({ ...aggiornato, riderDaAvvisare });
 }
 
 // DELETE /api/ordini/[id] — cancellazione DEFINITIVA, solo per il super admin e solo per ordini già ANNULLATI

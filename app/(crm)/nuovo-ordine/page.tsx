@@ -451,7 +451,7 @@ const MESSAGGI_DOMICILIO = ["Resto a 50 euro", "Citofono rotto, chiamare", "Chia
 // Il domicilio di solito arriva per telefono, il resto da chi è in pizzeria: quel tasto sta a sinistra ed è già scelto.
 const canalePredefinito = (tipo: string): "walk_in" | "telefono" => (tipo === "domicilio" ? "telefono" : "walk_in");
 
-function CartContents({ cart, setCart, canale, setCanale, tipo, setTipo, tavolo, setTavolo, clienteNome, setClienteNome, clienteTel, setClienteTel, clienteIndirizzo, setClienteIndirizzo, nomeCitofono, setNomeCitofono, note, setNote, costoConsegna, setCostoConsegna, sconto, setSconto, oraConsegna, modConsegna, onApriOrario, onModifica, onScegliCliente, noteDomicilio, setNoteDomicilio, metodoPagamento, setMetodoPagamento, onConferma, loading, justSent, inModifica, onEsciModifica, ripresa, onCancellaBozza, onBanco, conCoperto, coperti, setCoperti }: any) {
+function CartContents({ cart, setCart, canale, setCanale, tipo, setTipo, tavolo, setTavolo, clienteNome, setClienteNome, clienteTel, setClienteTel, clienteIndirizzo, setClienteIndirizzo, nomeCitofono, setNomeCitofono, note, setNote, costoConsegna, setCostoConsegna, sconto, setSconto, oraConsegna, modConsegna, onApriOrario, onModifica, onScegliCliente, noteDomicilio, setNoteDomicilio, metodoPagamento, setMetodoPagamento, onConferma, loading, justSent, inModifica, onEsciModifica, ripresa, onCancellaBozza, onBanco, conCoperto, coperti, setCoperti, tipoOriginale, onCambiaTipo }: any) {
   // Che tastierino aprire su questo campo (components/tastiera): lettere o solo numeri.
   const tast = (m: ModoTastiera) => ({ "data-tast": m, inputMode: (m === "n" ? "numeric" : "text") as "numeric" | "text", autoComplete: SENZA_COMPILAZIONE });
   const totCoperto = conCoperto ? coperti * PREZZO_COPERTO : 0;
@@ -481,6 +481,11 @@ function CartContents({ cart, setCart, canale, setCanale, tipo, setTipo, tavolo,
             <div style={{ flex: 1, fontSize: 12.5, color: "var(--text)", lineHeight: 1.35 }}>
               <strong>✎ Modifichi l'ordine #{inModifica}</strong><br />
               <span style={{ color: "var(--text-3)", fontSize: 11.5 }}>Aggiungi, togli o cambia le pizze, poi «Salva modifiche»: la comanda esce di nuovo.</span>
+              {tipoOriginale && tipo !== tipoOriginale && (
+                <span style={{ display: "block", marginTop: 4, color: "var(--danger)", fontSize: 11.5, fontWeight: 600 }}>
+                  {tipo === "asporto" ? "Da domicilio ad asporto: il costo di consegna viene tolto." : "Da asporto a domicilio: controlla indirizzo, costo e orario."}
+                </span>
+              )}
             </div>
             <button onClick={onEsciModifica} style={{ border: "1px solid var(--border)", background: "#fff", color: "var(--text-3)", borderRadius: 8, padding: "6px 10px", fontSize: 11.5, cursor: "pointer", fontFamily: "var(--font-ui)" }}>Esci</button>
           </div>
@@ -507,9 +512,11 @@ function CartContents({ cart, setCart, canale, setCanale, tipo, setTipo, tavolo,
             }}>{c === "walk_in" ? "Walk-in" : "Telefono"}</button>
           ))}
         </div>
-        <div style={{ display: "flex", gap: 6, ...(inModifica ? { pointerEvents: "none", opacity: 0.55 } : {}) }}>
+        {/* Modificando un ordine si può passare solo tra asporto e domicilio; il tavolo resta tavolo. */}
+        <div style={{ display: "flex", gap: 6 }}>
           {(["asporto", "domicilio", "tavolo"] as const).map((t) => (
-            <button key={t} onClick={() => { if (t !== tipo) { setTipo(t); setCanale(canalePredefinito(t)); } }} style={{
+            <button key={t} onClick={() => onCambiaTipo(t)} disabled={!!inModifica && (t === "tavolo" || tipoOriginale === "tavolo")} style={{
+              opacity: inModifica && (t === "tavolo" || tipoOriginale === "tavolo") ? 0.55 : 1,
               flex: 1, padding: "7px 3px", borderRadius: 8, border: "1px solid",
               fontSize: 11.5, cursor: "pointer", fontFamily: "var(--font-ui)", textTransform: "capitalize",
               background: tipo === t ? "var(--accent-bg-2)" : "transparent",
@@ -996,6 +1003,7 @@ export default function NuovoOrdinePage() {
   // «Conferma ordine»: prima i controlli e, se manca un fritto o una bevanda, la domanda per il cliente; poi l'invio vero.
   const confermaOrdine = () => {
     if (!cart.length) return toast.error("Aggiungi almeno un prodotto");
+    if (ordineMod && tipo === "domicilio" && ordineMod.tipo !== "domicilio" && !clienteIndirizzo.trim()) return toast.error("Scrivi l'indirizzo per la consegna");
     if (tipo === "tavolo" && !tavolo.trim()) return toast.error("Indica il tavolo (numero o nome)");
     if (conCoperto && !coperti) return toast.error("Coperto: scegli quante persone sono");
     const cat = ordineMod ? null : prossimaDomanda(domandeFatte); // modificando un ordine non si ripetono le domande fritto/bevanda
@@ -1069,6 +1077,7 @@ export default function NuovoOrdinePage() {
         // Modifica di un ordine già confermato: la comanda esce di nuovo (con «ORDINE MODIFICATO») dal PC; da telefono/tablet
         // la ristampa la fa la stampa automatica del PC della cassa. Poi si torna alla lista ordini.
         toast.success(`Ordine #${ordine.numeroOrdine} modificato`);
+        if (ordine.riderDaAvvisare) toast(`Avvisa ${ordine.riderDaAvvisare}: la consegna #${ordine.numeroOrdine} ora è un ritiro`, { icon: "🛵", duration: 20000 });
         if (stampaQui) await stampaBrowser(ordineApiPerStampa(ordine));
         setJustSent(true);
         setTimeout(() => router.push("/ordini"), 900);
@@ -1124,7 +1133,24 @@ export default function NuovoOrdinePage() {
     });
   }
 
+  // Tasti asporto / domicilio / tavolo. Su un ordine nuovo cambia anche il canale proposto; modificando un ordine il canale
+  // resta il suo e si sistema quello che dipende dal tipo.
+  const cambiaTipo = (t: "asporto" | "domicilio" | "tavolo") => {
+    if (t === tipo) return;
+    setTipo(t);
+    if (!ordineMod) { setCanale(canalePredefinito(t)); return; }
+    if (t === "domicilio" && ordineMod.tipo !== "domicilio" && !(parseFloat(costoConsegna) > 0)) setCostoConsegna("1.50");
+    if (t === "asporto" && ordineMod.tipo === "domicilio") {
+      if (!clienteNome && nomeCitofono) setClienteNome(nomeCitofono);
+      // «TAGLIATE» al domicilio sta tra le note di consegna: all'asporto passa nelle note dell'ordine.
+      if (noteDomicilio.includes("TAGLIATE") && !note.includes("TAGLIATE")) setNote(note ? `${note}, TAGLIATE` : "TAGLIATE");
+    }
+    // L'ora del ritiro non è l'ora della consegna: si ricontrolla.
+    if (t !== ordineMod.tipo) setShowOrarioModal(true);
+  };
+
   const cartProps = {
+    tipoOriginale: ordineMod?.tipo ?? null, onCambiaTipo: cambiaTipo,
     onBanco: haBanco ? () => { setShowCart(false); setBanco(true); } : undefined,
     conCoperto, coperti, setCoperti,
     cart, setCart, canale, setCanale, tipo, setTipo, tavolo, setTavolo, clienteNome, setClienteNome, clienteTel, setClienteTel,

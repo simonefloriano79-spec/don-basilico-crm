@@ -5,6 +5,7 @@ import { useSession } from "next-auth/react";
 import { useSearchParams, usePathname, useRouter } from "next/navigation";
 import toast from "react-hot-toast";
 import { stampaBrowser } from "@/lib/print";
+import { testoCambioTipo } from "@/lib/cambio-tipo";
 import { nomeOrdine, nomePerComanda, ordineApiPerStampa } from "@/lib/ordine-utils";
 import { pesoRiga } from "@/lib/peso-pizze";
 import { richiedeAccettazione } from "@/lib/accettazione";
@@ -664,6 +665,11 @@ export default function OrdiniPage() {
             {!richiedeAccettazione(selezionato) && selezionato.modificatoAt && (
               <div style={{ fontSize: 11.5, color: "var(--text-muted)", textAlign: "center" }}>Modificato alle {ora(selezionato.modificatoAt)}</div>
             )}
+            {(selezionato.statiLog ?? []).filter((l: any) => testoCambioTipo(l.note)).map((l: any) => (
+              <div key={l.id} style={{ fontSize: 11.5, color: "var(--text-muted)", textAlign: "center" }}>
+                Passato {testoCambioTipo(l.note)} alle {ora(l.createdAt)}{l.utente ? ` · ${[l.utente.nome, l.utente.cognome].filter(Boolean).join(" ")}` : ""}
+              </div>
+            ))}
             <div style={{ display: "flex", gap: 8 }}>
               <button onClick={() => gestisciStampa(selezionato)} style={{
                 flex: 1, background: "#fff", border: "1px solid var(--border)", color: "var(--text-2)",
