@@ -16,6 +16,7 @@ import ContatoreTranci from "@/components/cassa/ContatoreTranci";
 import CampoCliente, { SENZA_COMPILAZIONE, type ClienteSuggerito } from "@/components/cassa/CampoCliente";
 import { bevandaAmmessaInCombo, comboDisponibileIn, leggiComboConfig, testoDettaglioCombo } from "@/lib/combo";
 import { prezzoAggiunte } from "@/lib/compensazione";
+import { CATEGORIE_META, leggiMaxiMeta, nomeMaxiMeta, noteMeta, supplementoMaxiMeta, unaVolta } from "@/lib/maxi-meta";
 import { scontoCassaValido } from "@/lib/sconto-cassa";
 import Banco from "@/components/cassa/Banco";
 import { SEDI_BANCO, TRANCI, idTrancio } from "@/lib/banco";
@@ -68,17 +69,37 @@ interface CartItem {
   // Solo modificando un ordine già confermato: riga che non si riesce a riaprire (combo, vecchia pizza con extra non riconosciuti…).
   // Resta identica a com'era; si può cambiare solo la quantità o toglierla.
   conservaRigaId?: string;
+  // Maxi metà e metà: menuItemId, ingredientiRimossi e ingredientiAggiunti sono quelli della PRIMA metà, qui la seconda.
+  meta?: {
+    primaNome: string; secondaId: string; secondaNome: string;
+    rimossi: { id: string; nome: string }[]; aggiunti: { id: string; nome: string; prezzo: number }[];
+  };
+}
+
+// Le note di una riga del carrello come finiscono sull'ordine e sulla comanda.
+function noteRiga(c: CartItem): string {
+  const nomi = (v: { nome: string }[]) => v.map((i) => i.nome);
+  return [
+    c.combo?.dettaglio ?? "",
+    c.impasto ? `IMPASTO ${c.impasto.nome.toUpperCase()}` : "",
+    ...(c.meta
+      ? [...noteMeta(c.meta.primaNome, nomi(c.ingredientiRimossi), nomi(c.ingredientiAggiunti)),
+         ...noteMeta(c.meta.secondaNome, nomi(c.meta.rimossi), nomi(c.meta.aggiunti))]
+      : [c.ingredientiRimossi.length ? `Senza: ${nomi(c.ingredientiRimossi).join(", ")}` : "",
+         c.ingredientiAggiunti.length ? `Con: ${nomi(c.ingredientiAggiunti).join(", ")}` : ""]),
+    c.noteItem,
+  ].filter(Boolean).join(" | ");
 }
 
 // ── Modale configurazione pizza ───────────────────────────────
-function PizzaModal({ item, tuttiIngredienti, sedeId, maxi, iniziale, onConferma, onChiudi }: {
-  item: any; tuttiIngredienti: Ingrediente[]; sedeId: string; maxi: number | null;
+function PizzaModal({ item, menu, tuttiIngredienti, sedeId, maxi, iniziale, onConferma, onChiudi }: {
+  item: any; menu: any[]; tuttiIngredienti: Ingrediente[]; sedeId: string; maxi: number | null;
   // Se c'è, si sta MODIFICANDO una pizza già nel carrello: parte dalle sue scelte e ne tiene lo stesso posto (cartId).
   iniziale?: CartItem | null;
   onConferma: (c: CartItem) => void; onChiudi: () => void;
 }) {
-  const baseIngs: Ingrediente[] = (item.ingredienti ?? []).map((ii: any) => ii.ingrediente ?? ii).map((i: Ingrediente) => ({ ...i, nome: nomeCassa(i.nome) }));
-  const baseIds = new Set(baseIngs.map((i) => i.id));
+  const ingredientiDi = (m: any): Ingrediente[] => (m?.ingredienti ?? []).map((ii: any) => ii.ingrediente ?? ii).map((i: Ingrediente) => ({ ...i, nome: nomeCassa(i.nome) }));
+  const baseIngs = ingredientiDi(item);
   const [rimossi, setRimossi] = useState<Set<string>>(new Set((iniziale?.ingredientiRimossi ?? []).map((i) => i.id)));
   const [aggiunti, setAggiunti] = useState<Map<string, Ingrediente>>(() => {
     const m = new Map<string, Ingrediente>();
@@ -90,6 +111,20 @@ function PizzaModal({ item, tuttiIngredienti, sedeId, maxi, iniziale, onConferma
   });
   const [nota, setNota] = useState(iniziale?.noteItem ?? "");
   const [qty, setQty] = useState(iniziale?.qty ?? 1);
+  // Metà e metà (solo maxi): la seconda pizza, le sue scelte e quale metà si sta componendo.
+  const [seconda, setSeconda] = useState<any>(() => (iniziale?.meta ? menu.find((m) => m.id === iniziale.meta!.secondaId) ?? null : null));
+  const [rimossi2, setRimossi2] = useState<Set<string>>(new Set((iniziale?.meta?.rimossi ?? []).map((i) => i.id)));
+  const [aggiunti2, setAggiunti2] = useState<Map<string, Ingrediente>>(() => {
+    const m = new Map<string, Ingrediente>();
+    for (const a of iniziale?.meta?.aggiunti ?? []) {
+      const ing = tuttiIngredienti.find((t) => t.id === a.id);
+      if (ing) m.set(a.id, ing);
+    }
+    return m;
+  });
+  const [lato, setLato] = useState<0 | 1>(0);
+  const [scegliMeta, setScegliMeta] = useState(false);
+  const [cercaMeta, setCercaMeta] = useState("");
   const [search, setSearch] = useState("");
   const [impasti, setImpasti] = useState<ImpastoCassa[]>([]);
   const [impastoId, setImpastoId] = useState<string | null>(iniziale?.impasto?.id ?? null);
@@ -99,8 +134,6 @@ function PizzaModal({ item, tuttiIngredienti, sedeId, maxi, iniziale, onConferma
   }, [sedeId, item.categoria]);
   const impastoScelto = impasti.find((x) => x.id === impastoId) ?? null;
 
-  const extra = tuttiIngredienti.filter((i) => !rimossi.has(i.id) && !i.disabilitatoInSede
-    && `${i.nome} ${i.nomeCompleto ?? ""}`.toLowerCase().includes(search.toLowerCase()));
   // Formato: la pizza è sempre NORMALE; in alto a destra due piccoli bottoni (Baby / Maxi) sono una scelta in più, che si può
   // togliere ritoccandoli. Baby solo su rosse e bianche; Maxi solo se la sede la fa. Se non è possibile nessuno, non si vedono.
   // Maxi: tutte le pizze tranne i calzoni, solo nelle sedi che la fanno; prezzo della pizza ed extra si moltiplicano
@@ -111,18 +144,43 @@ function PizzaModal({ item, tuttiIngredienti, sedeId, maxi, iniziale, onConferma
   const maxiPossibile = !!maxi && CAT_MAXI.includes(item.categoria);
   const prezzoNormale = parseFloat(item.prezzoEffettivo ?? item.prezzoBase);
   const moltTaglia = taglia === "maxi" && maxi ? maxi : 1;
-  const prezzoBase = taglia === "baby" ? prezzoBaby(prezzoNormale) : prezzoNormale * moltTaglia;
+  const metaPossibile = maxiPossibile && CATEGORIE_META.has(item.categoria);
+  const meta = taglia === "maxi" && metaPossibile ? seconda : null;
+  const baseIngs2 = ingredientiDi(meta);
+  const tolti1 = baseIngs.filter((i) => rimossi.has(i.id));
+  const tolti2 = baseIngs2.filter((i) => rimossi2.has(i.id));
+  // La metà che si sta componendo: i tasti «rimuovi» e «aggiungi» lavorano su questa.
+  const suSeconda = !!meta && lato === 1;
+  const ingsLato = suSeconda ? baseIngs2 : baseIngs;
+  const rimossiLato = suSeconda ? rimossi2 : rimossi;
+  const setRimossiLato = suSeconda ? setRimossi2 : setRimossi;
+  const aggiuntiLato = suSeconda ? aggiunti2 : aggiunti;
+  const setAggiuntiLato = suSeconda ? setAggiunti2 : setAggiunti;
+  const extra = tuttiIngredienti.filter((i) => !rimossiLato.has(i.id) && !i.disabilitatoInSede
+    && `${i.nome} ${i.nomeCompleto ?? ""}`.toLowerCase().includes(search.toLowerCase()));
+  const pizzeMeta = menu.filter((m) => CATEGORIE_META.has(m.categoria) && m.disponibileInSede !== false
+    && m.nome.toLowerCase().includes(cercaMeta.toLowerCase())).sort((a, b) => a.nome.localeCompare(b.nome, "it"));
+  const prezzoDi = (m: any) => parseFloat(m.prezzoEffettivo ?? m.prezzoBase);
+
+  const prezzoBase = meta ? prezzoNormale + prezzoDi(meta) : taglia === "baby" ? prezzoBaby(prezzoNormale) : prezzoNormale * moltTaglia;
   // Compensazione e cambio di mozzarella: regole in lib/compensazione.ts (le stesse dell'app e del server).
-  const prezzoExtra = prezzoAggiunte(Array.from(aggiunti.values()), baseIngs.filter((i) => rimossi.has(i.id))).supplemento * moltTaglia;
+  const prezzoExtra = meta
+    ? supplementoMaxiMeta(unaVolta(Array.from(aggiunti.values()), Array.from(aggiunti2.values())), unaVolta(tolti1, tolti2), moltTaglia)
+    : prezzoAggiunte(Array.from(aggiunti.values()), tolti1).supplemento * moltTaglia;
   const supplementoImpasto = impastoScelto?.supplemento ?? 0;
   const totale = (prezzoBase + prezzoExtra + supplementoImpasto) * qty;
 
+  const corto = (i: Ingrediente) => ({ id: i.id, nome: i.nome });
+  const conPrezzo = (i: Ingrediente) => ({ id: i.id, nome: i.nome, prezzo: parseFloat(i.prezzoAggiunta?.toString() ?? "0") });
   const conferma = () => {
     onConferma({
-      cartId: iniziale?.cartId ?? crypto.randomUUID(), menuItemId: item.id, nome: taglia === "maxi" ? `${item.nome} (Maxi)` : taglia === "baby" ? `${item.nome} (Baby)` : item.nome, categoria: item.categoria, taglia,
+      cartId: iniziale?.cartId ?? crypto.randomUUID(), menuItemId: item.id,
+      nome: meta ? nomeMaxiMeta(item.nome, meta.nome) : taglia === "maxi" ? `${item.nome} (Maxi)` : taglia === "baby" ? `${item.nome} (Baby)` : item.nome,
+      categoria: item.categoria, taglia,
       prezzoBase, qty,
-      ingredientiRimossi: baseIngs.filter((i) => rimossi.has(i.id)).map((i) => ({ id: i.id, nome: i.nome })),
-      ingredientiAggiunti: Array.from(aggiunti.values()).map((i) => ({ id: i.id, nome: i.nome, prezzo: parseFloat(i.prezzoAggiunta?.toString() ?? "0") })),
+      ingredientiRimossi: tolti1.map(corto),
+      ingredientiAggiunti: Array.from(aggiunti.values()).map(conPrezzo),
+      meta: meta ? { primaNome: item.nome, secondaId: meta.id, secondaNome: meta.nome, rimossi: tolti2.map(corto), aggiunti: Array.from(aggiunti2.values()).map(conPrezzo) } : undefined,
       noteItem: nota, prezzoTotaleItem: prezzoBase + prezzoExtra + supplementoImpasto,
       impasto: impastoScelto ? { id: impastoScelto.id, nome: impastoScelto.nome, supplemento: impastoScelto.supplemento } : undefined,
     });
@@ -165,6 +223,50 @@ function PizzaModal({ item, tuttiIngredienti, sedeId, maxi, iniziale, onConferma
         </div>
 
         <div style={{ flex: 1, overflowY: "auto", padding: "16px 20px" }}>
+          {/* Maxi metà e metà: si sceglie la seconda pizza, poi si compone una metà alla volta. */}
+          {taglia === "maxi" && metaPossibile && (
+            <div style={{ marginBottom: 18 }}>
+              {!meta && !scegliMeta && (
+                <button onClick={() => { setScegliMeta(true); setCercaMeta(""); }} style={{ width: "100%", padding: "11px 14px", borderRadius: 10, border: "1.5px dashed var(--accent-border)", background: "var(--accent-bg-2)", color: "var(--accent-ink)", fontSize: 13, fontWeight: 600, cursor: "pointer", fontFamily: "var(--font-ui)" }}>½ Metà e metà</button>
+              )}
+              {meta && !scegliMeta && (
+                <>
+                  <div style={{ display: "flex", gap: 8 }}>
+                    {([[0, item.nome, prezzoNormale], [1, meta.nome, prezzoDi(meta)]] as const).map(([n, nomeMeta, p]) => (
+                      <button key={n} onClick={() => setLato(n)} style={{
+                        flex: 1, minWidth: 0, padding: "10px 8px", borderRadius: 10, border: "2px solid", cursor: "pointer", fontFamily: "var(--font-ui)",
+                        background: lato === n ? "var(--text)" : "#fff", color: lato === n ? "#fff" : "var(--text-2)", borderColor: lato === n ? "var(--text)" : "var(--border)",
+                      }}>
+                        <div style={{ fontSize: 13.5, fontWeight: 600 }}>½ {nomeMeta}</div>
+                        <div className="num" style={{ fontSize: 11.5, opacity: 0.8 }}>{euro(p)}</div>
+                      </button>
+                    ))}
+                  </div>
+                  <div style={{ display: "flex", justifyContent: "space-between", marginTop: 6 }}>
+                    <button onClick={() => { setScegliMeta(true); setCercaMeta(""); }} style={{ background: "none", border: "none", color: "var(--accent-ink)", fontSize: 12, cursor: "pointer", padding: "4px 0", fontFamily: "var(--font-ui)" }}>Cambia la seconda</button>
+                    <button onClick={() => { setSeconda(null); setLato(0); setRimossi2(new Set()); setAggiunti2(new Map()); }} style={{ background: "none", border: "none", color: "var(--danger)", fontSize: 12, cursor: "pointer", padding: "4px 0", fontFamily: "var(--font-ui)" }}>✕ Togli metà e metà</button>
+                  </div>
+                </>
+              )}
+              {scegliMeta && (
+                <div style={{ border: "1px solid var(--border)", borderRadius: 10, padding: 10 }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
+                    <span style={{ fontSize: 12.5, fontWeight: 600, color: "var(--text)" }}>Altra metà di {item.nome}?</span>
+                    <button onClick={() => setScegliMeta(false)} style={{ background: "#fff", border: "1px solid var(--border)", color: "var(--text-3)", borderRadius: 8, padding: "5px 10px", fontSize: 11.5, cursor: "pointer", fontFamily: "var(--font-ui)" }}>Annulla</button>
+                  </div>
+                  <input style={{ ...fieldSt, background: "#fff", marginBottom: 8 }} placeholder="Cerca pizza…" value={cercaMeta} onChange={(e) => setCercaMeta(e.target.value)} />
+                  <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(150px, 1fr))", gap: 8, maxHeight: 260, overflowY: "auto" }}>
+                    {pizzeMeta.map((m) => (
+                      <button key={m.id} onClick={() => { setSeconda(m); setRimossi2(new Set()); setAggiunti2(new Map()); setScegliMeta(false); setLato(1); setSearch(""); }}
+                        style={{ display: "flex", justifyContent: "space-between", gap: 8, padding: "10px 12px", borderRadius: 9, border: "1px solid var(--border)", background: "#fff", color: "var(--text)", fontSize: 12.5, cursor: "pointer", textAlign: "left", fontFamily: "var(--font-ui)" }}>
+                        <span>{m.nome}</span><span className="num" style={{ flexShrink: 0 }}>{euro(prezzoDi(m))}</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
           {impasti.length > 0 && (
             <div style={{ marginBottom: 18 }}>
               <div style={{ fontSize: 10, color: "var(--text-muted)", textTransform: "uppercase", letterSpacing: 1.7, marginBottom: 8, fontWeight: 500 }}>Impasto</div>
@@ -176,17 +278,17 @@ function PizzaModal({ item, tuttiIngredienti, sedeId, maxi, iniziale, onConferma
               </div>
             </div>
           )}
-          {baseIngs.length > 0 && (
+          {ingsLato.length > 0 && (
             <div style={{ marginBottom: 18 }}>
               <div style={{ fontSize: 10, color: "var(--text-muted)", textTransform: "uppercase", letterSpacing: 1.7, marginBottom: 8, fontWeight: 500 }}>
-                Tocca per rimuovere
+                Tocca per rimuovere{meta ? ` · ½ ${suSeconda ? meta.nome : item.nome}` : ""}
               </div>
               <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
-                {baseIngs.map((ing) => {
-                  const removed = rimossi.has(ing.id);
+                {ingsLato.map((ing) => {
+                  const removed = rimossiLato.has(ing.id);
                   return (
                     <button key={ing.id} onClick={() => {
-                      const n = new Set(rimossi); n.has(ing.id) ? n.delete(ing.id) : n.add(ing.id); setRimossi(n);
+                      const n = new Set(rimossiLato); n.has(ing.id) ? n.delete(ing.id) : n.add(ing.id); setRimossiLato(n);
                     }} style={{
                       padding: "6px 13px", borderRadius: 20, fontSize: 12.5, border: "1px solid", cursor: "pointer",
                       background: removed ? "var(--danger-bg)" : "var(--accent-bg)",
@@ -202,7 +304,7 @@ function PizzaModal({ item, tuttiIngredienti, sedeId, maxi, iniziale, onConferma
 
           <div style={{ marginBottom: 16 }}>
             <div style={{ fontSize: 10, color: "var(--text-muted)", textTransform: "uppercase", letterSpacing: 1.7, marginBottom: 8, fontWeight: 500 }}>
-              Aggiungi extra
+              Aggiungi extra{meta ? ` · ½ ${suSeconda ? meta.nome : item.nome}` : ""}
             </div>
             <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginBottom: 10 }}>
               {RICHIESTE_RAPIDE.map((r) => {
@@ -225,11 +327,11 @@ function PizzaModal({ item, tuttiIngredienti, sedeId, maxi, iniziale, onConferma
             </div>
             <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
               {extra.map((ing) => {
-                const added = aggiunti.has(ing.id);
+                const added = aggiuntiLato.has(ing.id);
                 const prezzo = parseFloat(ing.prezzoAggiunta?.toString() ?? "0");
                 return (
                   <button key={ing.id} onClick={() => {
-                    const n = new Map(aggiunti); n.has(ing.id) ? n.delete(ing.id) : n.set(ing.id, ing); setAggiunti(n);
+                    const n = new Map(aggiuntiLato); n.has(ing.id) ? n.delete(ing.id) : n.set(ing.id, ing); setAggiuntiLato(n);
                   }} style={{
                     padding: "6px 13px", borderRadius: 20, fontSize: 12.5, border: "1px solid", cursor: "pointer",
                     background: added ? "var(--accent-bg)" : "var(--surface-muted)",
@@ -622,8 +724,16 @@ function CartContents({ cart, setCart, canale, setCanale, tipo, setTipo, tavolo,
                 {item.combo && <div style={{ fontSize: 11, color: "var(--text-3)", lineHeight: 1.4 }}>{item.combo.dettaglio}</div>}
                 <div className="num" style={{ fontSize: 11.5, color: "var(--text-muted)" }}>{euro(item.prezzoTotaleItem)} cad.</div>
                 {item.impasto && <div style={{ fontSize: 11, color: "var(--text)", fontWeight: 600 }}>Impasto {item.impasto.nome} (+{euro(item.impasto.supplemento)})</div>}
-                {item.ingredientiRimossi.length > 0 && <div style={{ fontSize: 11, color: "var(--danger)" }}>Senza: {item.ingredientiRimossi.map((i) => i.nome).join(", ")}</div>}
-                {item.ingredientiAggiunti.length > 0 && <div style={{ fontSize: 11, color: "var(--accent-ink)" }}>Con: {item.ingredientiAggiunti.map((i) => i.nome).join(", ")}</div>}
+                {(item.meta
+                  ? [[item.meta.primaNome, item.ingredientiRimossi, item.ingredientiAggiunti], [item.meta.secondaNome, item.meta.rimossi, item.meta.aggiunti]] as const
+                  : [["", item.ingredientiRimossi, item.ingredientiAggiunti]] as const
+                ).map(([meta, senza, con], n) => (
+                  <div key={n}>
+                    {meta && <div style={{ fontSize: 11, color: "var(--text)", fontWeight: 600 }}>½ {meta}</div>}
+                    {senza.length > 0 && <div style={{ fontSize: 11, color: "var(--danger)" }}>Senza: {senza.map((i) => i.nome).join(", ")}</div>}
+                    {con.length > 0 && <div style={{ fontSize: 11, color: "var(--accent-ink)" }}>Con: {con.map((i) => i.nome).join(", ")}</div>}
+                  </div>
+                ))}
                 {item.noteItem && <div style={{ fontSize: 11, color: "var(--text-3)" }}>Note: {item.noteItem}</div>}
               </div>
               <div style={{ display: "flex", alignItems: "center", gap: 6, flexShrink: 0 }}>
@@ -911,6 +1021,25 @@ export default function NuovoOrdinePage() {
           prezzoBase: prezzoRiga, qty: it.quantita, ingredientiRimossi: [], ingredientiAggiunti: [], noteItem: noteRiga, prezzoTotaleItem: prezzoRiga,
           conservaRigaId: it.id,
         });
+        // Maxi metà e metà: si ricostruisce dalle scelte salvate (se manca qualcosa resta com'è).
+        const mm = leggiMaxiMeta(it.comboScelte);
+        if (mm && m) {
+          const altra = menuItems.find((x) => x.id === mm.secondaId);
+          const voci = (ids: string[]) => ids.map((id) => ingredienti.find((x) => x.id === id));
+          const gruppi = [mm.rimossi, mm.aggiunti, mm.rimossi2, mm.aggiunti2].map(voci);
+          const imp = it.impastoId ? impasti.find((x) => x.id === it.impastoId) : undefined;
+          if (!altra || (it.impastoId && !imp) || gruppi.some((g) => g.some((x) => !x))) return bloccata();
+          const [via1, piu1, via2, piu2] = gruppi as Ingrediente[][];
+          const corto = (i: Ingrediente) => ({ id: i.id, nome: i.nome });
+          const conPrezzo = (i: Ingrediente) => ({ id: i.id, nome: i.nome, prezzo: i.prezzoAggiunta });
+          return {
+            cartId: crypto.randomUUID(), menuItemId: m.id, nome: nomeMaxiMeta(m.nome, altra.nome), categoria: m.categoria, taglia: "maxi",
+            prezzoBase: prezzoRiga, qty: it.quantita, noteItem: mm.nota, prezzoTotaleItem: prezzoRiga,
+            ingredientiRimossi: via1.map(corto), ingredientiAggiunti: piu1.map(conPrezzo),
+            meta: { primaNome: m.nome, secondaId: altra.id, secondaNome: altra.nome, rimossi: via2.map(corto), aggiunti: piu2.map(conPrezzo) },
+            impasto: imp ? { id: imp.id, nome: imp.nome, supplemento: imp.supplemento } : undefined,
+          };
+        }
         if (!m || it.sedeExtraId || m.categoria === "combo" || it.comboScelte) return bloccata();
 
         // Extra: ids salvati (ordini nuovi) oppure, per quelli vecchi, i nomi scritti nella nota «Con: …».
@@ -1057,9 +1186,11 @@ export default function NuovoOrdinePage() {
         sconto: scontato,
         items: [...cart.map((c) => c.conservaRigaId ? { conservaRigaId: c.conservaRigaId, quantita: c.qty } : ({
           menuItemId: c.menuItemId,
-          nomeSnapshot: c.nome + (c.ingredientiAggiunti.length ? ` +${c.ingredientiAggiunti.map((i) => i.nome).join("+")}` : "") + (c.ingredientiRimossi.length ? ` -${c.ingredientiRimossi.map((i) => i.nome).join("-")}` : ""),
+          nomeSnapshot: c.meta ? c.nome : c.nome + (c.ingredientiAggiunti.length ? ` +${c.ingredientiAggiunti.map((i) => i.nome).join("+")}` : "") + (c.ingredientiRimossi.length ? ` -${c.ingredientiRimossi.map((i) => i.nome).join("-")}` : ""),
           quantita: c.qty,
-          noteItem: [c.impasto ? `IMPASTO ${c.impasto.nome.toUpperCase()}` : "", c.ingredientiRimossi.length ? `Senza: ${c.ingredientiRimossi.map((i) => i.nome).join(", ")}` : "", c.ingredientiAggiunti.length ? `Con: ${c.ingredientiAggiunti.map((i) => i.nome).join(", ")}` : "", c.noteItem].filter(Boolean).join(" | ") || null,
+          // Del combo il dettaglio lo scrive il server: qui basta la nota della cassiera.
+          noteItem: (c.combo ? c.noteItem : noteRiga(c)) || null,
+          ...(c.meta ? { meta: { secondaId: c.meta.secondaId, rimossi2: c.meta.rimossi.map((i) => i.id), aggiunti2: c.meta.aggiunti.map((i) => i.id), nota: c.noteItem } } : {}),
           ingredientiRimossi: c.ingredientiRimossi.map((i) => i.id),
           ingredientiAggiuntiIds: c.ingredientiAggiunti.map((i) => i.id),
           impastoId: c.impasto?.id,
@@ -1089,13 +1220,7 @@ export default function NuovoOrdinePage() {
         nomeCitofono: tipo === "domicilio" ? (nomeCitofono || clienteNome || undefined) : undefined,
         items: [...cart.map((c) => ({
           nome: c.nome, qty: c.qty, prezzo: c.prezzoTotaleItem,
-          note: [
-            c.combo?.dettaglio ?? "",
-            c.impasto ? `IMPASTO ${c.impasto.nome.toUpperCase()}` : "",
-            c.ingredientiRimossi.length ? `Senza: ${c.ingredientiRimossi.map((i) => i.nome).join(", ")}` : "",
-            c.ingredientiAggiunti.length ? `Con: ${c.ingredientiAggiunti.map((i) => i.nome).join(", ")}` : "",
-            c.noteItem,
-          ].filter(Boolean).join(" | ") || undefined,
+          note: noteRiga(c) || undefined,
         })), ...(conCoperto && coperti ? [{ nome: NOME_COPERTO, qty: coperti, prezzo: PREZZO_COPERTO }] : [])],
         totale, costoConsegna: deliveryFee, scontoCassa: scontato || undefined, note,
         noteDomicilio: tipo === "domicilio" ? noteDomicilio : undefined,
@@ -1288,7 +1413,7 @@ export default function NuovoOrdinePage() {
       </div>
 
       {pizzaModal && (
-        <PizzaModal key={rigaInModifica?.cartId ?? "nuova"} item={pizzaModal} tuttiIngredienti={ingredienti} sedeId={sedeSelezionata} maxi={maxi} iniziale={rigaInModifica}
+        <PizzaModal key={rigaInModifica?.cartId ?? "nuova"} item={pizzaModal} menu={menuItems} tuttiIngredienti={ingredienti} sedeId={sedeSelezionata} maxi={maxi} iniziale={rigaInModifica}
           onConferma={(c) => {
             if (rigaInModifica) { setCart((p) => p.map((x) => x.cartId === c.cartId ? c : x)); toast.success(`${c.nome} modificato`, { duration: 1000 }); }
             else { setCart((p) => [...p, c]); toast.success(`${c.nome} aggiunto`, { duration: 1000 }); }
