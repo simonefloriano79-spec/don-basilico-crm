@@ -16,6 +16,9 @@ const CONSENTITI: RegExp[] = [
   /^\/google[0-9a-f]{16}\.html$/,                 // file di verifica di Google Search Console
 ];
 
+// Link in bio di Instagram, locandina in pizzeria, gadget, calendari.
+const PROVENIENZE: Record<string, string> = { ig: "instagram", loc: "locandina", gadget: "gadget", cal: "calendario" };
+
 export function middleware(req: NextRequest) {
   const host = (req.headers.get("host") ?? "").split(":")[0].toLowerCase();
   const percorso = req.nextUrl.pathname;
@@ -32,6 +35,10 @@ export function middleware(req: NextRequest) {
 
   // Indirizzo corto per QR e volantini: ordina.donbasilico.it/app (la pagina vera sta dentro /ordina, dove vale il manifest dell'app).
   if (/^\/app\/?$/.test(percorso)) return NextResponse.redirect(new URL("/ordina/app", req.url), 308);
+
+  // Stessa pagina con un indirizzo diverso per ogni mezzo, per sapere da dove arrivano le persone (pagina «App ordini»).
+  const corto = /^\/(ig|loc|gadget|cal)\/?$/.exec(percorso);
+  if (corto) return NextResponse.redirect(new URL(`/ordina/app?src=${PROVENIENZE[corto[1]]}`, req.url), 307);
 
   if (CONSENTITI.some((r) => r.test(percorso))) return NextResponse.next();
 

@@ -36,6 +36,9 @@ function sorgenteVisita(): string {
     const p = new URLSearchParams(window.location.search);
     const esplicita = p.get("utm_source") || p.get("src");
     if (esplicita) return esplicita.toLowerCase().replace(/[^a-z0-9_.-]/g, "").slice(0, 40) || "diretto";
+    // Chi tocca un link dentro Instagram o Facebook si riconosce dal loro browser interno, anche senza link dedicato.
+    if (/Instagram/i.test(navigator.userAgent)) return "instagram";
+    if (/FBAN|FBAV/i.test(navigator.userAgent)) return "facebook";
     if (document.referrer) {
       const host = new URL(document.referrer).hostname.replace(/^www\./, "");
       if (host && host !== window.location.hostname) return host.slice(0, 40);

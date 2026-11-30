@@ -18,9 +18,13 @@ const tdNum: React.CSSProperties = { ...td, textAlign: "right", fontVariantNumer
 
 interface RigaTipo { tipo: string; oggi: number; sett: number; mese: number; totale: number }
 interface RigaPiattaforma { tipo: string; piattaforma: string; n: number }
-interface RigaSorgente { sorgente: string; n: number }
+interface RigaSorgente { sorgente: string; n: number; tocchi: number }
 interface RigaGiorno { giorno: string; tipo: string; n: number }
 
+const NOME_SORGENTE: Record<string, string> = {
+  instagram: "Instagram", facebook: "Facebook", locandina: "Locandina in pizzeria (QR)", gadget: "Gadget (QR)", calendario: "Calendario (QR)",
+  diretto: "Diretto (QR dei cartoni, link scritto a mano)",
+};
 const NOME_PIATTAFORMA: Record<string, string> = { android: "Android", ios: "iPhone", computer: "Computer", altro: "Altro" };
 
 async function safe<T>(f: () => Promise<T>): Promise<T | null> {
@@ -51,9 +55,12 @@ export default async function StatisticheAppPage() {
       select tipo, piattaforma, count(*)::int as n from eventi_app
       where created_at >= now() - interval '30 days' group by tipo, piattaforma`)),
     safe(() => prisma.$queryRawUnsafe<RigaSorgente[]>(`
-      select coalesce(sorgente, 'diretto') as sorgente, count(*)::int as n from eventi_app
-      where tipo = 'pagina_app' and created_at >= now() - interval '30 days'
-      group by 1 order by n desc limit 8`)),
+      select case when sorgente like '%instagram%' then 'instagram' when sorgente like '%facebook%' then 'facebook' else coalesce(sorgente, 'diretto') end as sorgente,
+        count(*) filter (where tipo = 'pagina_app')::int as n,
+        count(*) filter (where tipo in ('tocco_play', 'tocco_installa'))::int as tocchi
+      from eventi_app
+      where tipo in ('pagina_app', 'tocco_play', 'tocco_installa') and created_at >= now() - interval '30 days'
+      group by 1 order by n desc limit 10`)),
     safe(() => prisma.$queryRawUnsafe<RigaGiorno[]>(`
       select to_char((created_at at time zone 'Europe/Rome')::date, 'YYYY-MM-DD') as giorno, tipo, count(*)::int as n from eventi_app
       where created_at >= now() - interval '14 days' group by 1, 2`)),
@@ -138,10 +145,11 @@ export default async function StatisticheAppPage() {
             ))}
           </div>
           <div style={card}>
-            <div style={{ fontSize: 12, fontWeight: 600, marginBottom: 8 }}>Da dove arrivano alla pagina «Scarica l'app» (30 giorni)</div>
+            <div style={{ fontSize: 12, fontWeight: 600, marginBottom: 8 }}>Da dove arrivano (30 giorni): visite alla pagina e tocchi su Scarica/Installa</div>
             {(perSorgente ?? []).length ? (perSorgente ?? []).map((r) => (
               <div key={r.sorgente} style={{ display: "flex", justifyContent: "space-between", fontSize: 12.5, padding: "3px 0", color: "var(--text-2)" }}>
-                <span>{r.sorgente}</span><span style={{ fontVariantNumeric: "tabular-nums" }}>{r.n}</span>
+                <span>{NOME_SORGENTE[r.sorgente] ?? r.sorgente}</span>
+                <span style={{ fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>{r.n} visite · {r.tocchi} tocchi</span>
               </div>
             )) : <div style={{ fontSize: 12.5, color: "var(--text-muted)" }}>Ancora nessun dato.</div>}
           </div>
