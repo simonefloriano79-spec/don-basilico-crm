@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
-import { frittiDellOrdine, idComponentiCombo } from "@/lib/fritti";
+import { CATEGORIE_FOGLIETTO, frittiDellOrdine, idComponentiCombo } from "@/lib/fritti";
 
 // GET /api/ordini/:id/fritti — righe per il foglietto della friggitoria (lo chiede la stampa della comanda).
 export async function GET(_req: NextRequest, { params }: { params: { id: string } }) {
@@ -15,7 +15,7 @@ export async function GET(_req: NextRequest, { params }: { params: { id: string 
     select: {
       sedeId: true,
       items: {
-        select: { nomeSnapshot: true, quantita: true, noteItem: true, menuItem: { select: { categoria: true, comboConfig: true } } },
+        select: { nomeSnapshot: true, quantita: true, noteItem: true, menuItem: { select: { categoria: true, comboConfig: true } }, sedeExtra: { select: { categoria: true } } },
         orderBy: { createdAt: "asc" },
       },
     },
@@ -25,8 +25,8 @@ export async function GET(_req: NextRequest, { params }: { params: { id: string 
 
   const idCombo = idComponentiCombo(ordine.items);
   const componenti = idCombo.length
-    ? await prisma.menuItem.findMany({ where: { id: { in: idCombo }, categoria: "fritti" }, select: { id: true, nome: true } })
+    ? await prisma.menuItem.findMany({ where: { id: { in: idCombo }, categoria: { in: [...CATEGORIE_FOGLIETTO] } }, select: { id: true, nome: true, categoria: true } })
     : [];
 
-  return NextResponse.json(frittiDellOrdine(ordine.items, new Map(componenti.map((c) => [c.id, c.nome]))));
+  return NextResponse.json(frittiDellOrdine(ordine.items, new Map(componenti.map((c) => [c.id, { nome: c.nome, categoria: c.categoria }]))));
 }
