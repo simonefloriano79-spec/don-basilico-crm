@@ -5,6 +5,7 @@ import { CATEGORIE_BABY, prezzoBaby } from "@/lib/pizza-baby";
 import { menuDellaSede, ingredientiDellaSede } from "@/lib/menu-sede";
 import { esauritoAttivo, filtroIngredientiFiniti, ingredienteMancante, overrideDisponibile } from "@/lib/esauriti";
 import { prezzoAggiunte } from "@/lib/compensazione";
+import { CATEGORIE_META, nomeMaxiMeta, supplementoMaxiMeta, unaVolta } from "@/lib/maxi-meta";
 import { SEDI_BANCO, trancioDaId } from "@/lib/banco";
 import { ID_COPERTO, NOME_COPERTO, PREZZO_COPERTO, SEDI_COPERTO, copertiValidi } from "@/lib/coperto";
 
@@ -49,11 +50,16 @@ export async function prezzaRigheCassa(sedeId: string, items: any[], esistenti: 
     if (!sede || !SEDI_COPERTO.includes(sede.slug)) throw new Error("In questa pizzeria non si mette il coperto");
   }
 
-  const menuItemIds = daRicalcolare.filter((i: any) => i.menuItemId && i.menuItemId !== ID_COPERTO && !trancioDaId(i.menuItemId)).map((i: any) => i.menuItemId);
+  const menuItemIds = [
+    ...daRicalcolare.filter((i: any) => i.menuItemId && i.menuItemId !== ID_COPERTO && !trancioDaId(i.menuItemId)).map((i: any) => i.menuItemId),
+    ...daRicalcolare.filter((i: any) => i.meta?.secondaId).map((i: any) => i.meta.secondaId),
+  ];
   const sedeExtraIds = daRicalcolare.filter((i: any) => i.sedeExtraId).map((i: any) => i.sedeExtraId);
   const ingredienteIds = Array.from(new Set(daRicalcolare.flatMap((i: any) => [
     ...(i.ingredientiAggiuntiIds ?? []),
     ...(i.ingredientiRimossi ?? []),
+    ...(i.meta?.aggiunti2 ?? []),
+    ...(i.meta?.rimossi2 ?? []),
   ])));
 
   const [menuItemsDb, overrideDb, sedeExtraDb, ingredientiDb, finitiDb] = await Promise.all([
@@ -145,16 +151,12 @@ export async function prezzaRigheCassa(sedeId: string, items: any[], esistenti: 
       };
     }
 
-    let prezzoUnitario: number;
-    let maxiRiga = false;
-    let babyRiga = false;
-
-    if (i.menuItemId) {
-      const menuItem = menuItemMap.get(i.menuItemId);
-      if (!menuItem) throw new Error(`Prodotto non trovato: ${i.menuItemId}`);
-      const override = overrideMap.get(i.menuItemId);
-      // Non si può prendere un ordine con un prodotto non disponibile in questa sede, anche se lo schermo era rimasto
-      // aperto da prima: esaurito oggi, disattivato, oppure con un ingrediente finito (es. il prosciutto crudo).
+    // Prodotto che si può vendere ora in questa sede (con il suo prezzo). Non si può prendere un ordine con un prodotto non
+    // disponibile, anche se lo schermo era rimasto aperto da prima: esaurito oggi, disattivato, o con un ingrediente finito.
+    const vendibile = (id: string) => {
+      const menuItem = menuItemMap.get(id);
+      if (!menuItem) throw new Error(`Prodotto non trovato: ${id}`);
+      const override = overrideMap.get(id);
       if (override ? !overrideDisponibile(override) : !menuItem.disponibileDefault) {
         throw new Error(override && override.disponibile && esauritoAttivo(override.esauritoIl)
           ? `${menuItem.nome} è esaurito in questa sede: toglilo dall'ordine`
@@ -165,16 +167,59 @@ export async function prezzaRigheCassa(sedeId: string, items: any[], esistenti: 
       const base = override?.prezzoCustom != null
         ? parseFloat(override.prezzoCustom.toString())
         : parseFloat(menuItem.prezzoBase.toString());
-      const trova = (id: string) => {
-        const ing = ingredienteMap.get(id);
-        if (!ing) throw new Error(`Ingrediente non trovato: ${id}`);
-        return ing;
+      return { menuItem, base };
+    };
+    const trova = (id: string) => {
+      const ing = ingredienteMap.get(id);
+      if (!ing) throw new Error(`Ingrediente non trovato: ${id}`);
+      return ing;
+    };
+    const aggiunteDi = (ids: string[], pizza: string) => ids.map((id) => {
+      const ing = trova(id);
+      if (ingredientiFiniti.has(id)) throw new Error(`${ing.nome} è finito in questa sede: toglilo dagli extra di ${pizza}`);
+      return ing;
+    });
+
+    // Maxi metà e metà (regole in lib/maxi-meta.ts).
+    if (i.meta) {
+      const prima = vendibile(i.menuItemId);
+      const seconda = vendibile(i.meta.secondaId);
+      for (const { menuItem } of [prima, seconda]) {
+        if (!CATEGORIE_META.has(menuItem.categoria)) throw new Error(`${menuItem.nome}: non si può fare metà e metà`);
+      }
+      if (!maxiConfig?.attiva) throw new Error("La pizza maxi non è disponibile in questa pizzeria");
+      const ids1 = (i.ingredientiAggiuntiIds ?? []) as string[], ids2 = (i.meta.aggiunti2 ?? []) as string[];
+      const via1 = (i.ingredientiRimossi ?? []) as string[], via2 = (i.meta.rimossi2 ?? []) as string[];
+      const aggiunte = unaVolta(aggiunteDi(ids1, prima.menuItem.nome), aggiunteDi(ids2, seconda.menuItem.nome));
+      const tolte = unaVolta(via1.map(trova), via2.map(trova));
+      const impasto = i.impastoId ? impastoMap.get(i.impastoId) : undefined;
+      if (i.impastoId && !impasto) throw new Error("L'impasto scelto non è disponibile in questa pizzeria");
+      const prezzo = prima.base + seconda.base
+        + supplementoMaxiMeta(aggiunte, tolte, parseFloat(maxiConfig.moltiplicatore.toString())) + (impasto?.supplemento ?? 0);
+      const quantita = Math.max(1, parseInt(i.quantita) || 1);
+      totale += prezzo * quantita;
+      return {
+        menuItemId: i.menuItemId, sedeExtraId: null,
+        nomeSnapshot: nomeMaxiMeta(prima.menuItem.nome, seconda.menuItem.nome),
+        prezzoSnapshot: prezzo, quantita,
+        noteItem: i.noteItem || null,
+        impasto: impasto?.nome ?? null, impastoId: i.impastoId || null,
+        ingredientiRimossi: Array.from(new Set([...via1, ...via2])),
+        ingredientiAggiunti: Array.from(new Set([...ids1, ...ids2])),
+        comboScelte: { maxiMeta: {
+          secondaId: i.meta.secondaId, rimossi: via1, aggiunti: ids1, rimossi2: via2, aggiunti2: ids2,
+          nota: String(i.meta.nota ?? "").slice(0, 200),
+        } },
       };
-      const aggiunte = ((i.ingredientiAggiuntiIds ?? []) as string[]).map((id) => {
-        const ing = trova(id);
-        if (ingredientiFiniti.has(id)) throw new Error(`${ing.nome} è finito in questa sede: toglilo dagli extra di ${menuItem.nome}`);
-        return ing;
-      });
+    }
+
+    let prezzoUnitario: number;
+    let maxiRiga = false;
+    let babyRiga = false;
+
+    if (i.menuItemId) {
+      const { menuItem, base } = vendibile(i.menuItemId);
+      const aggiunte = aggiunteDi((i.ingredientiAggiuntiIds ?? []) as string[], menuItem.nome);
       // Compensazione e cambio di mozzarella: regole in lib/compensazione.ts.
       const extra = prezzoAggiunte(aggiunte, ((i.ingredientiRimossi ?? []) as string[]).map(trova)).supplemento;
       // Impasto speciale (solo su pizze, solo se la pizzeria lo prepara): il supplemento si somma al prezzo.
