@@ -473,7 +473,9 @@ export default function OrdiniPage() {
               {selezionato.clienteIndirizzo ? (
                 <>
                   <div style={{ fontSize: 15, fontWeight: 600, color: "var(--text)", lineHeight: 1.35 }}>📍 {selezionato.clienteIndirizzo}</div>
-                  <a href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(selezionato.clienteIndirizzo)}`} target="_blank" rel="noreferrer"
+                  <a href={Date.now() - new Date(selezionato.createdAt).getTime() < 47 * 3600 * 1000
+                    ? `/api/naviga/${selezionato.id}?vai=1` // punto preciso dentro la zona di consegna
+                    : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(selezionato.clienteIndirizzo)}`} target="_blank" rel="noreferrer"
                     style={{ display: "inline-block", marginTop: 6, fontSize: 12, color: "var(--accent-ink)", textDecoration: "underline" }}>Apri su Google Maps ↗</a>
                 </>
               ) : (
