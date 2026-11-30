@@ -55,7 +55,12 @@ export async function GET(req: NextRequest) {
   // Al banco (tranci) non ci sono ordini: entra nell'incasso ma non nel numero di ordini né nel ticket medio.
   const vendite = await venditeBanco(oggi, undefined, sedeFilter);
   const bancoDi = (id?: string) => vendite.filter((v) => !id || v.sedeId === id).reduce((a, v) => a + v.totale, 0);
-  const incassoOggi = ordiniOggi.reduce((acc, o) => acc + parseFloat(o.totale.toString()), 0) + bancoDi();
+  // Incasso Just Eat della serata, inserito a mano nei Conti: fa parte dell'incasso (come nei Report). Mai bloccante.
+  const righeJe = await prisma.contiJe
+    .findMany({ where: { giorno: new Date(`${giornoServizio}T00:00:00Z`), ...(sedeFilter && { sedeId: sedeFilter }) }, select: { sedeId: true, giaPagato: true, contanti: true } })
+    .catch(() => []);
+  const jeDi = (id?: string) => righeJe.filter((r) => !id || r.sedeId === id).reduce((a, r) => a + parseFloat(r.giaPagato.toString()) + parseFloat(r.contanti.toString()), 0);
+  const incassoOggi = ordiniOggi.reduce((acc, o) => acc + parseFloat(o.totale.toString()), 0) + bancoDi() + jeDi();
 
   // Tranci della serata (banco + ordini). Mai bloccanti per il resto.
   const tranci = await tranciVenduti(oggi, undefined, sedeFilter).catch(() => []);
@@ -72,7 +77,8 @@ export async function GET(req: NextRequest) {
       slug: s.slug,
       ordiniAttivi: ord.filter((o) => !["consegnato", "annullato"].includes(o.stato)).length,
       pronti: ord.filter((o) => o.stato === "pronto").length,
-      incassoOggi: ord.reduce((acc, o) => acc + parseFloat(o.totale.toString()), 0) + bancoDi(s.id),
+      incassoOggi: ord.reduce((acc, o) => acc + parseFloat(o.totale.toString()), 0) + bancoDi(s.id) + jeDi(s.id),
+      incassoJe: jeDi(s.id),
       incassoBanco: bancoDi(s.id),
       tranci: sommaTranci(tranci.filter((t) => t.sedeId === s.id)),
       totaleOrdiniOggi: ord.length,
@@ -88,6 +94,7 @@ export async function GET(req: NextRequest) {
     ordiniAttivi,
     incassoOggi,
     incassoBanco: bancoDi(),
+    incassoJe: jeDi(),
     pronti,
     online,
     sediStats,

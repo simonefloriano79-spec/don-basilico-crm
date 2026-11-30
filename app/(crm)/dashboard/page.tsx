@@ -67,7 +67,9 @@ export default function DashboardPage() {
   const pizzeJe = vistaSede ? vistaSede.pizzeJustEat : stats?.totali?.pizzeJustEat ?? 0;
   const incasso = vistaSede ? vistaSede.incassoOggi : stats?.incassoOggi ?? 0;
   const incassoBanco = (vistaSede ? vistaSede.incassoBanco : stats?.incassoBanco) ?? 0;
-  const ticketMedio = ordiniOggi > 0 ? (incasso - incassoBanco) / ordiniOggi : 0;
+  const incassoJe = (vistaSede ? vistaSede.incassoJe : stats?.incassoJe) ?? 0;
+  // Ticket medio solo sui nostri ordini: di Just Eat si conosce l'incasso, non quanti ordini sono.
+  const ticketMedio = ordiniOggi > 0 ? (incasso - incassoBanco - incassoJe) / ordiniOggi : 0;
   // Il riquadro dei tranci compare solo dove si vendono (banco).
   const mostraTranci = vistaSede ? SEDI_BANCO.includes(vistaSede.slug) : !!stats?.sediStats?.some((s: any) => SEDI_BANCO.includes(s.slug));
   const tranci = (vistaSede ? vistaSede.tranci : stats?.totali?.tranci) ?? NESSUN_TRANCIO;
@@ -81,12 +83,12 @@ export default function DashboardPage() {
       {/* KPI */}
       <div className="dashboard-stats" style={{ display: "grid", gridTemplateColumns: mostraTranci ? "repeat(auto-fit, minmax(190px, 1fr))" : "repeat(4,1fr)", gap: 16 }}>
         <KpiCard label="Ordini attivi" value={stats ? String(ordiniAttivi) : "—"} sub="In corso ora" />
-        <KpiCard label="Incasso oggi" value={stats ? euro(incasso) : "—"} sub="Tutti i canali" />
+        <KpiCard label="Incasso oggi" value={stats ? euro(incasso) : "—"} sub={incassoJe > 0 ? `${euro(incasso - incassoJe)} nostri + ${euro(incassoJe)} Just Eat` : "Just Eat si aggiunge quando è nei Conti"} />
         <KpiCard label="Pizze fatte" value={stats ? String(pizzeTot) : "—"} sub={pizzeJe > 0 ? `${pizzeNostre} nostre + ${pizzeJe} Just Eat` : "Serata in corso, tutti i canali"} />
         {mostraTranci && (
           <KpiCard label="Tranci venduti" value={String(pezziBanco(tranci))} sub={TRANCI.map((t) => `${tranci[t.id]} ${t.id}`).join(" · ")} />
         )}
-        <KpiCard label="Ticket medio" value={stats ? euro(ticketMedio) : "—"} sub="Su ordini di oggi" />
+        <KpiCard label="Ticket medio" value={stats ? euro(ticketMedio) : "—"} sub="Sui nostri ordini di oggi" />
       </div>
 
       {/* CONFRONTO SEDI */}
