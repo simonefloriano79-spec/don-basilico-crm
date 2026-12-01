@@ -89,7 +89,7 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
   // «Appena possibile» dopo l'ultimo ordine: resta solo a chi stasera lo aveva già e sta cambiando altro.
   if (!oraRitiro) {
     const giaInCoda = !orarioAttuale && dataLocale(ordine.createdAt) === dataLocale(new Date());
-    const gen = generaSlot({ adesso: new Date(), apertura: ordine.sede.orarioApertura, chiusura: ordine.sede.orarioChiusura });
+    const gen = generaSlot({ adesso: new Date(), apertura: ordine.sede.orarioApertura, chiusura: ordine.sede.orarioChiusura, ritiro: ordine.tipo === "asporto" });
     if (!giaInCoda && !gen.asapOra) {
       return NextResponse.json({ error: `«Appena possibile» non è più disponibile (ultimo ordine alle ${gen.ultimoOrdine}): scegli un orario`, esito: "chiuso" }, { status: 422 });
     }
@@ -97,7 +97,7 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
 
   // Con un orario NUOVO: lo slot deve esistere ancora e avere posto (senza contare l'ordine stesso).
   if (oraRitiro && !orarioInvariato) {
-    const gen = generaSlot({ adesso: new Date(), apertura: ordine.sede.orarioApertura, chiusura: ordine.sede.orarioChiusura });
+    const gen = generaSlot({ adesso: new Date(), apertura: ordine.sede.orarioApertura, chiusura: ordine.sede.orarioChiusura, ritiro: ordine.tipo === "asporto" });
     const scelto = [...gen.oggi, ...gen.domani].find((s) => new Date(s.iso).getTime() === oraRitiro!.getTime());
     if (!scelto) return NextResponse.json({ error: "L'orario scelto non è più disponibile, scegline un altro", esito: "chiuso" }, { status: 422 });
     const peso = esito.articoli.reduce(

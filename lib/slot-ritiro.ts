@@ -79,33 +79,42 @@ export function generaSlot(opts: {
   chiusura: string;
   passoMin?: number;
   anticipoMin?: number;
+  /** Ritiro in negozio (asporto): si ordina fino alla chiusura e l'ultimo orario di ritiro è l'orario di chiusura stesso.
+   *  Senza (consegna a domicilio): ultimo ordine MINUTI_ULTIMO_ORDINE prima della chiusura. */
+  ritiro?: boolean;
 }): SlotGenerati {
   const passo = opts.passoMin ?? 10;
   const anticipo = opts.anticipoMin ?? 20;
+  const ritiro = opts.ritiro === true;
   const ap = aMinuti(opts.apertura);
   const ch = aMinuti(opts.chiusura);
   const p = partiLocali(opts.adesso);
   const nowMin = p.ore * 60 + p.minuti;
   const dataOggi = dataLocale(opts.adesso);
   const dataDomani = aggiungiGiorni(dataOggi, 1);
-  const ultimo = ch - MINUTI_ULTIMO_ORDINE;
+  const ultimo = ritiro ? ch : ch - MINUTI_ULTIMO_ORDINE;
+  // Ultimo orario selezionabile: per il ritiro è la chiusura (22:30), per la consegna l'ultimo prima della chiusura (22:20).
+  const ultimoSlot = ritiro ? Math.floor(ch / passo) * passo : ch - 1;
 
   const arrotonda = (min: number) => Math.ceil(min / passo) * passo;
   const costruisci = (data: string, daMin: number) => {
     const out: { ora: string; iso: string }[] = [];
-    for (let m = daMin; m < ch; m += passo) {
+    for (let m = daMin; m <= ultimoSlot; m += passo) {
       const ora = daMinuti(m);
       out.push({ ora, iso: istanteRoma(data, ora).toISOString() });
     }
     return out;
   };
 
-  const oggi = nowMin > ultimo ? [] : costruisci(dataOggi, Math.max(arrotonda(ap), arrotonda(nowMin + anticipo)));
+  // Per il ritiro, negli ultimi minuti prima della chiusura resta comunque l'ultimo orario (22:30): non si scende sotto.
+  const primoOggi = Math.max(arrotonda(ap), ritiro ? Math.min(arrotonda(nowMin + anticipo), ultimoSlot) : arrotonda(nowMin + anticipo));
+  const oggi = (ritiro ? nowMin >= ch : nowMin > ultimo) ? [] : costruisci(dataOggi, primoOggi);
   const domani = costruisci(dataDomani, arrotonda(ap));
 
   return {
     apertoOra: nowMin >= ap && nowMin < ch,
-    asapOra: nowMin >= ap && nowMin <= ultimo,
+    // «Appena possibile» = tra `anticipo` minuti: per il ritiro solo se ci si arriva entro la chiusura.
+    asapOra: nowMin >= ap && (ritiro ? nowMin + anticipo <= ch : nowMin <= ultimo),
     ultimoOrdine: daMinuti(ultimo),
     primoGiorno: oggi.length ? "oggi" : "domani",
     oggi,

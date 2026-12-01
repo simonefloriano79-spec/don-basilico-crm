@@ -20,7 +20,9 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: "Sede non trovata" }, { status: 404 });
   }
 
-  const gen = generaSlot({ adesso: new Date(), apertura: sede.orarioApertura, chiusura: sede.orarioChiusura });
+  // `tipo=asporto`: ritiro in negozio (ordini fino alla chiusura, ultimo ritiro alle 22:30). Senza: regole della consegna.
+  const ritiro = req.nextUrl.searchParams.get("tipo") === "asporto";
+  const gen = generaSlot({ adesso: new Date(), apertura: sede.orarioApertura, chiusura: sede.orarioChiusura, ritiro });
   const [dispOggi, dispDomani] = await Promise.all([
     disponibilitaSlot(sede, gen.oggi.map((s) => s.iso), peso, escludi),
     disponibilitaSlot(sede, gen.domani.map((s) => s.iso), peso, escludi),
