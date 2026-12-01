@@ -98,16 +98,22 @@ export async function POST(req: NextRequest) {
   }
 
   // «Appena possibile» solo fino all'ultimo ordine: dopo si prenota per il giorno dopo.
+  const ritiro = tipo === "asporto";
   if (!oraRitiro) {
-    const gen = generaSlot({ adesso: new Date(), apertura: sede.orarioApertura, chiusura: sede.orarioChiusura });
+    const gen = generaSlot({ adesso: new Date(), apertura: sede.orarioApertura, chiusura: sede.orarioChiusura, ritiro });
     if (!gen.asapOra) {
-      return NextResponse.json({ error: `Per stasera l'ultimo ordine dall'app era alle ${gen.ultimoOrdine}: scegli un orario per domani`, esito: "chiuso" }, { status: 422 });
+      return NextResponse.json({
+        error: ritiro && gen.oggi.length
+          ? "«Appena possibile» non è più disponibile: scegli un orario di ritiro"
+          : `Per stasera l'ultimo ordine dall'app era alle ${gen.ultimoOrdine}: scegli un orario per domani`,
+        esito: "chiuso",
+      }, { status: 422 });
     }
   }
 
   if (oraRitiro) {
 
-    const gen = generaSlot({ adesso: new Date(), apertura: sede.orarioApertura, chiusura: sede.orarioChiusura });
+    const gen = generaSlot({ adesso: new Date(), apertura: sede.orarioApertura, chiusura: sede.orarioChiusura, ritiro });
     const scelto = [...gen.oggi, ...gen.domani].find((s) => new Date(s.iso).getTime() === oraRitiro!.getTime());
     if (!scelto) {
       return NextResponse.json({ error: "L'orario scelto non è più disponibile, scegline un altro", esito: "chiuso" }, { status: 422 });

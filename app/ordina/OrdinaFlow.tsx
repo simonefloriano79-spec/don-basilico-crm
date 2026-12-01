@@ -1132,7 +1132,7 @@ function OrdinaFlowInner({ sedeSlugIniziale, modoIniziale, onSchermataIniziale }
   useEffect(() => {
     if (!sedeIdAttiva) { setSlotData(null); return; }
     let annullato = false;
-    fetch(`/api/ordina/slot?sedeId=${sedeIdAttiva}&peso=${Math.max(1, pesoCarrello)}${modifica ? `&escludi=${modifica.id}` : ""}`)
+    fetch(`/api/ordina/slot?sedeId=${sedeIdAttiva}&peso=${Math.max(1, pesoCarrello)}${tipo === "asporto" ? "&tipo=asporto" : ""}${modifica ? `&escludi=${modifica.id}` : ""}`)
       .then((r) => r.json())
       .then((d: SlotData & { error?: string }) => {
         if (annullato || d.error) return;
@@ -1144,7 +1144,7 @@ function OrdinaFlowInner({ sedeSlugIniziale, modoIniziale, onSchermataIniziale }
       })
       .catch(() => {});
     return () => { annullato = true; };
-  }, [sedeIdAttiva, pesoCarrello, modifica?.id, giroSlot]);
+  }, [sedeIdAttiva, pesoCarrello, modifica?.id, giroSlot, tipo]);
 
   useEffect(() => {
     const el = riepilogoRef.current;
@@ -1994,8 +1994,8 @@ function OrdinaFlowInner({ sedeSlugIniziale, modoIniziale, onSchermataIniziale }
         <div style={{ borderRadius: 16, background: "#EEF6E2", border: "1px solid #D3E8B5", padding: "12px 14px", display: "flex", gap: 10, alignItems: "flex-start" }}>
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#3F5A12" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" style={{ flex: "none", marginTop: 1 }} aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg>
           <p style={{ margin: 0, fontSize: 14, lineHeight: 1.4, color: "#2D3324" }}>
-            <span style={{ fontWeight: 600 }}>{slotData.oggi.length ? `Ora siamo chiusi, apriamo alle ${slotData.apertura}.` : `Per stasera gli ordini sono chiusi (ultimo alle ${slotData.ultimoOrdine}).`}</span>{" "}
-            Puoi già ordinare e scegliere l'orario di {tipo === "domicilio" ? "consegna" : "ritiro"}{slotData.oggi.length ? "." : " di domani."}
+            <span style={{ fontWeight: 600 }}>{slotData.apertoOra && slotData.oggi.length ? `Stiamo per chiudere (alle ${slotData.chiusura}).` : slotData.oggi.length ? `Ora siamo chiusi, apriamo alle ${slotData.apertura}.` : `Per stasera gli ordini sono chiusi (ultimo alle ${slotData.ultimoOrdine}).`}</span>{" "}
+            {slotData.apertoOra && slotData.oggi.length ? `Scegli l'orario di ${tipo === "domicilio" ? "consegna" : "ritiro"} qui sotto.` : <>Puoi già ordinare e scegliere l'orario di {tipo === "domicilio" ? "consegna" : "ritiro"}{slotData.oggi.length ? "." : " di domani."}</>}
           </p>
         </div>
       )}

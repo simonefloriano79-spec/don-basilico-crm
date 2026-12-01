@@ -37,7 +37,8 @@ export async function verificaSedeAperta(sedeId: string, oraRichiesta: Date): Pr
   if (!sede || !sede.attiva) return { ok: false, motivo: "Sede non attiva" };
 
   const { ora } = orarioLocale(oraRichiesta);
-  if (ora < sede.orarioApertura || ora >= sede.orarioChiusura) {
+  // Alle 22:30 in punto (orario di chiusura) si può ancora ritirare un ordine d'asporto: l'ultimo orario è la chiusura stessa.
+  if (ora < sede.orarioApertura || ora > sede.orarioChiusura) {
     return { ok: false, motivo: `Sede chiusa in questo orario (apertura ${sede.orarioApertura}-${sede.orarioChiusura})` };
   }
   return { ok: true };
