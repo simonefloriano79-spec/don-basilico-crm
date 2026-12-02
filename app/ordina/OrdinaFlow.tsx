@@ -5,7 +5,7 @@ import { COSTO_CONSEGNA_DEFAULT } from "@/lib/consegna";
 import PaginaTessera from "./PaginaTessera";
 import BoxNotifiche from "./Notifiche";
 import { inAppNativa, URL_PLAY_STORE } from "@/lib/app-nativa";
-import { segnala } from "@/lib/eventi-app";
+import { segnala, segnalaOrdine } from "@/lib/eventi-app";
 import { allergeniProdotto, allergeniCombo, testoAllergeni } from "@/lib/allergeni";
 import { bevandaAmmessaInCombo, leggiComboConfig, leggiComboScelte, testoDettaglioCombo, type ComboScelte } from "@/lib/combo";
 
@@ -1449,6 +1449,7 @@ function OrdinaFlowInner({ sedeSlugIniziale, modoIniziale, onSchermataIniziale }
         setErroreInvio(data.error ?? "Non siamo riusciti a inviare l'ordine, riprova tra un momento");
         return;
       }
+      segnalaOrdine({ tipo: tipo ?? "", sede: typeof data.sede === "string" ? data.sede : String(data.sede?.nome ?? ""), conCodice: !!data.codiceSconto });
       setConfermato({ numeroOrdine: data.numeroOrdine, sede: data.sede, totale: data.totale, oraRitiro: data.oraRitiro, scontoFedelta: data.scontoFedelta, scontoCodice: data.scontoCodice, codiceSconto: data.codiceSconto });
       setCodiceApplicato(null);
     } catch {
