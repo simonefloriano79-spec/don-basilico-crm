@@ -7,5 +7,8 @@ export function menuDellaSede(sedeId: string | null | undefined) {
   return sedeId ? { OR: [{ sedeId: null }, { sedeId }] } : SOLO_COMUNI;
 }
 
-// Stessa regola per gli ingredienti: quelli comuni più, se c'è la sede, quelli solo suoi.
-export const ingredientiDellaSede = menuDellaSede;
+// Stessa regola per gli ingredienti: quelli comuni più, se c'è la sede, quelli solo suoi;
+// tranne quelli che quella pizzeria ha tolto per sempre (tabella sedi_ingredienti_rimossi).
+export function ingredientiDellaSede(sedeId: string | null | undefined) {
+  return sedeId ? { OR: [{ sedeId: null }, { sedeId }], rimossiIn: { none: { sedeId } } } : SOLO_COMUNI;
+}

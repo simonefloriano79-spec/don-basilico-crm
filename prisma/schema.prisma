@@ -93,6 +93,7 @@ model Sede {
   impasti        SedeImpasto[]
   menuProprio    MenuItem[]
   ingredientiPropri Ingrediente[]
+  ingredientiRimossi SedeIngredienteRimosso[]
 
   @@map("sedi")
 }
@@ -193,9 +194,23 @@ model Ingrediente {
   sede         Sede?                         @relation(fields: [sedeId], references: [id], onDelete: Cascade)
   menuItems    MenuItemIngrediente[]
   disabilitati SedeIngredienteDisabilitato[]
+  rimossiIn    SedeIngredienteRimosso[]
 
   @@index([sedeId])
   @@map("ingredienti")
+}
+
+// Ingrediente comune tolto per sempre da una pizzeria: lì non esiste più (cassa, app, elenco), nelle altre resta.
+model SedeIngredienteRimosso {
+  sedeId        String   @map("sede_id") @db.Uuid
+  ingredienteId String   @map("ingrediente_id") @db.Uuid
+  createdAt     DateTime @default(now()) @map("created_at")
+
+  sede        Sede        @relation(fields: [sedeId], references: [id], onDelete: Cascade)
+  ingrediente Ingrediente @relation(fields: [ingredienteId], references: [id], onDelete: Cascade)
+
+  @@id([sedeId, ingredienteId])
+  @@map("sedi_ingredienti_rimossi")
 }
 
 model MenuItemIngrediente {
