@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import PushNativoTocco from "./PushNativoTocco";
 import EventiApertura from "./EventiApertura";
 import { Analytics } from "@vercel/analytics/react";
+import { SpeedInsights } from "@vercel/speed-insights/next";
 
 export const metadata: Metadata = {
   title: "Ordina online — Don Basilico",
@@ -35,6 +36,8 @@ export default function OrdinaLayout({ children }: { children: React.ReactNode }
       <EventiApertura />
       {/* Visite del sito ordini (conteggio anonimo di Vercel, senza cookie). */}
       <Analytics />
+      {/* Velocità reale delle pagine sui telefoni dei clienti (anch'essa anonima). */}
+      <SpeedInsights />
       <main style={{ maxWidth: 640, width: "100%", margin: "0 auto", padding: "14px 16px 60px" }}>
         {children}
       </main>

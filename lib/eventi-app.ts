@@ -1,6 +1,8 @@
 // Contatori anonimi dell'app ordini: quante persone vedono «Scarica l'app», toccano i pulsanti, installano, aprono l'app.
 // Niente dati personali: solo il tipo di evento, il tipo di telefono e da dove arriva la visita (Google, QR, diretto…).
 
+import { track } from "@vercel/analytics";
+
 export const TIPI_EVENTO = [
   "pagina_app",       // aperta la pagina «Scarica l'app» (/ordina/app), una volta per visita
   "tocco_play",       // toccato «Scarica l'app da Google Play»
@@ -56,8 +58,19 @@ export function segnala(tipo: TipoEvento, opzioni: { unaVolta?: boolean } = {}) 
       if (sessionStorage.getItem(chiave)) return;
       sessionStorage.setItem(chiave, "1");
     }
-    const corpo = JSON.stringify({ tipo, piattaforma: piattaformaTelefono(), sorgente: sorgenteVisita() });
+    const piattaforma = piattaformaTelefono();
+    const sorgente = sorgenteVisita();
+    // Stesso evento anche su Vercel Analytics (eventi personalizzati, piano Pro): lì si incrocia con paese, dispositivo e provenienza.
+    track(tipo, { piattaforma, sorgente });
+    const corpo = JSON.stringify({ tipo, piattaforma, sorgente });
     if (navigator.sendBeacon && navigator.sendBeacon("/api/ordina/evento", new Blob([corpo], { type: "application/json" }))) return;
     fetch("/api/ordina/evento", { method: "POST", headers: { "Content-Type": "application/json" }, body: corpo, keepalive: true }).catch(() => {});
+  } catch {}
+}
+
+// Ordine inviato dall'app (non le modifiche): solo su Vercel Analytics, senza dati del cliente.
+export function segnalaOrdine(dati: { tipo: string; sede: string; conCodice: boolean }) {
+  try {
+    track("ordine_completato", { tipo: dati.tipo, sede: dati.sede.slice(0, 40), conCodice: dati.conCodice, piattaforma: piattaformaTelefono(), sorgente: sorgenteVisita() });
   } catch {}
 }
