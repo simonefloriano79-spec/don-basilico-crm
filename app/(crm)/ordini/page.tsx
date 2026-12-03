@@ -281,6 +281,34 @@ export default function OrdiniPage() {
     }
   };
 
+  // «Chiudi tutti gli ordini attivi»: prima si chiede al server quanti sono, poi si conferma.
+  const chiudiTutti = async () => {
+    const sedeId = isSuperAdmin ? sedeParam : "";
+    setInAzione(true);
+    try {
+      const prima = await fetch(`/api/ordini/chiudi-tutti${sedeId ? `?sedeId=${sedeId}` : ""}`);
+      const n = await prima.json().catch(() => ({}));
+      if (!prima.ok) return toast.error(n.error ?? "Errore");
+      const attesa = n.daAccettare ? `\n\n${n.daAccettare === 1 ? "1 ordine dell'app da accettare NON viene chiuso: accettalo o rifiutalo." : `${n.daAccettare} ordini dell'app da accettare NON vengono chiusi: accettali o rifiutali.`}` : "";
+      if (!n.daChiudere) return toast(`Non ci sono ordini attivi da chiudere.${attesa}`, { duration: 7000 });
+      const dove = !isSuperAdmin ? "" : sedeId ? " della sede scelta" : " di TUTTE LE SEDI";
+      const piuTardi = n.prenotatiPiuTardi ? `\n\nATTENZIONE: ${n.prenotatiPiuTardi === 1 ? "1 è prenotato" : `${n.prenotatiPiuTardi} sono prenotati`} per più tardi.` : "";
+      if (!confirm(`Chiudere ${n.daChiudere === 1 ? "1 ordine attivo" : `${n.daChiudere} ordini attivi`}${dove} (compresi quelli rimasti dai giorni scorsi)?\n\nDiventano «consegnato».${piuTardi}${attesa}`)) return;
+      const res = await fetch("/api/ordini/chiudi-tutti", {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ sedeId: sedeId || undefined }),
+      });
+      const fatto = await res.json().catch(() => ({}));
+      if (!res.ok) return toast.error(fatto.error ?? "Non riesco a chiudere gli ordini, riprova");
+      toast.success(`Ordini chiusi: ${fatto.consegnati}`);
+      setSelezionato(null);
+      caricaOrdini();
+    } catch {
+      toast.error("Non riesco a chiudere gli ordini: controlla la connessione e riprova");
+    } finally {
+      setInAzione(false);
+    }
+  };
+
   // Solo super admin, solo ordini già annullati: cancellazione definitiva (prove ed errori).
   const eliminaOrdine = async (ordine: any) => {
     if (!confirm(`ELIMINARE DEFINITIVAMENTE l'ordine #${ordine.numeroOrdine} (${euro(parseFloat(ordine.totale))})?\n\nNon si può annullare questa operazione: l'ordine sparisce per sempre.`)) return;
@@ -363,6 +391,12 @@ export default function OrdiniPage() {
             onChange={(e) => { const g = e.target.value; setGiorno(!g || g === giornoServizioOggi() ? "" : g); setSelezionato(null); }}
             style={{ padding: "8px 10px", border: `1px solid ${giorno ? "var(--danger-border)" : "var(--border)"}`, borderRadius: 9, fontSize: 12.5, background: "#fff", fontFamily: "var(--font-ui)" }} />
           {giorno && <button onClick={() => { setGiorno(""); setSelezionato(null); }} style={{ ...chipStyle(true) }}>Torna a oggi</button>}
+          {/* Solo nella pagina Ordini: in «Online» si vedrebbe solo una parte degli ordini che verrebbero chiusi. */}
+          {!soloOnline && !giorno && (
+            <button onClick={chiudiTutti} disabled={inAzione} style={{
+              ...chipStyle(false), marginLeft: "auto", borderColor: "var(--danger-border)", color: "var(--danger)", fontWeight: 600, opacity: inAzione ? 0.6 : 1,
+            }}>Chiudi tutti gli ordini attivi</button>
+          )}
         </div>
         <div style={{ display: "flex", gap: 8, marginBottom: 16, alignItems: "center", flexWrap: "wrap" }}>
           <div style={{ display: "flex", gap: 6, overflowX: "auto", paddingBottom: 2 }}>
