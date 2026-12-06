@@ -24,12 +24,15 @@ const STATO_HEX: Record<string, string> = {
 };
 const CANALE_LABEL: Record<string, string> = { online: "online", telefono: "telefono", walk_in: "walk-in" };
 
-// Uso interno, nessuna notifica arriva al cliente sugli stati intermedi:
-// un solo passaggio porta l'ordine da "in lavorazione" a "pronto", un
-// secondo (che segna anche il pagamento) lo porta a "consegnato".
+// Ordini di cassa e telefono: il passaggio «Pronto» non avvisa nessuno, quindi si salta e c'è un solo tasto
+// (che segna anche il pagamento) per chiudere l'ordine. Ordini dell'app o dell'assistente vocale: «Pronto» resta,
+// perché manda la notifica al cliente (a chi ha le notifiche attive), poi il secondo tasto chiude e segna il pagamento.
 function prossimaAzione(o: any): { label: string; patch: Record<string, any> } | null {
   if (inAttesaOnline(o)) return null;
   const stato = o.stato;
+  if (!richiedeAccettazione(o) && ["nuovo", "confermato", "in_preparazione", "pronto"].includes(stato)) {
+    return { label: "Vai al pagamento", patch: { stato: "consegnato", pagato: true } };
+  }
   if (["nuovo", "confermato", "in_preparazione"].includes(stato)) {
     return { label: "Pronto", patch: { stato: "pronto" } };
   }
