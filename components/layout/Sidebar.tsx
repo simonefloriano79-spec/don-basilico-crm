@@ -10,6 +10,7 @@ import { puoModificareZona } from "@/lib/zone-permessi";
 import { AutoStampa } from "./AutoStampa";
 import { suonaNuovoOrdine } from "@/lib/suono-ordine";
 import { PulsanteInstallaCrm, useInstallaCrm } from "./InstallaCrm";
+import { ApriRider } from "./ApriRider";
 
 // `pannello`: versione ridotta per il pannello ordini online (solo la voce Online); il suono lo gestisce il pannello.
 interface Props { session: Session; pannello?: boolean; }
@@ -104,6 +105,7 @@ export function Sidebar({ session, pannello = false }: Props) {
       </div>
 
       <div className={styles.nav}>
+        {!pannello && <ApriRider dispositivo="computer" />}
         {sections.map((section) => (
           <div key={section.label}>
             <div className={styles.sectionLabel}>{section.label}</div>
