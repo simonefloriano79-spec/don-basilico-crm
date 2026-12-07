@@ -6,6 +6,7 @@ import { usePathname } from "next/navigation";
 import { Session } from "next-auth";
 import { signOut } from "next-auth/react";
 import { PulsanteInstallaCrm, useInstallaCrm } from "./InstallaCrm";
+import { ApriRider } from "./ApriRider";
 import { puoModificareZona } from "@/lib/zone-permessi";
 
 interface Props {
@@ -100,6 +101,7 @@ export function MobileNav({ session }: Props) {
             }}
           >
             <PulsanteInstallaCrm stato={installaCrm} />
+            <ApriRider />
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
               {altro.map((a) => (
                 <Link
