@@ -97,13 +97,13 @@ export async function generaTicketHTML(ordine: PrintOrdine): Promise<string> {
     )
     .join("");
 
-  // errorCorrectionLevel "H" (30%) e risoluzione alta per restare leggibile
-  // anche con la qualità di stampa termica (bassa nitidezza, possibili sbavature).
-  const qrDataUrl =
+  // QR grande (58 mm) e con correzione "H" (30%): le termiche lasciano righe e sbavature.
+  // In SVG, così i quadretti escono netti alla risoluzione della stampante.
+  const qrSvg =
     ordine.tipo === "domicilio" && ordine.ordineId
-      ? await QRCode.toDataURL(`${TRACKING_APP_URL}/rider?scan=${ordine.ordineId}`, {
+      ? await QRCode.toString(`${TRACKING_APP_URL}/rider?scan=${ordine.ordineId}`, {
+          type: "svg",
           margin: 2,
-          width: 300,
           errorCorrectionLevel: "H",
         })
       : null;
@@ -135,6 +135,7 @@ export async function generaTicketHTML(ordine: PrintOrdine): Promise<string> {
         .orario-giorno { font-size: 19px; }
         .orario-ora { font-size: 34px; line-height: 1.05; }
         .foglio-fritti { break-before: page; page-break-before: always; }
+        .qr svg { display: block; width: 220px; height: 220px; margin: 0 auto; }
       </style>
     </head>
     <body>
@@ -162,7 +163,7 @@ export async function generaTicketHTML(ordine: PrintOrdine): Promise<string> {
       ${ordine.note ? `<div style="margin-top:6px;font-size:15px;border-top:1px dashed #000;padding-top:4px"><strong>NOTE:</strong> ${ordine.note}</div>` : ""}
       ${ordine.noteDomicilio ? `<div style="margin-top:6px;font-size:15px;border-top:1px dashed #000;padding-top:4px"><strong>NOTE CONSEGNA:</strong> ${ordine.noteDomicilio}</div>` : ""}
       <div class="totale">TOTALE: €${ordine.totale.toFixed(2)}</div>
-      ${qrDataUrl ? `<div style="text-align:center;margin-top:10px"><img src="${qrDataUrl}" style="width:150px;height:150px"><div style="font-size:11px;margin-top:2px">Scansiona per la consegna</div></div>` : ""}
+      ${qrSvg ? `<div class="qr" style="text-align:center;margin-top:10px">${qrSvg}<div style="font-size:11px;margin-top:2px">Scansiona per la consegna</div></div>` : ""}
       ${ordine.frittiNonLetti ? `<div style="text-align:center;font-size:14px;margin-top:8px">FOGLIETTO FRITTI NON STAMPATO: RISTAMPARE</div>` : ""}
       ${foglioFritti(ordine)}
     </body>
