@@ -14,12 +14,13 @@ type Rider = {
   riderId: string | null; nome: string; consegne: number; totale: number; costoConsegna: number; contanti: number; pos: number;
   contantiDaVersare: number; contantiNonChiusi: number; nonChiuse: number; ordini: Ord[];
 };
+type Metodi = { contanti: number; pos: number; daIncassare: number; senzaMetodo: number };
 type Conti = {
   data: string; sedeId: string | null; consegneOk: boolean;
   riderDisponibili: { id: string; nome: string; sedeId: string | null }[];
   domicilio: { totali: any; rider: Rider[] };
-  asporto: { ordini: Ord[]; totale: number; perCanale: { canale: string; ordini: number; totale: number }[] } & { ordini_n?: number };
-  tavolo: { ordini: Ord[]; totale: number };
+  asporto: { ordini: Ord[]; totale: number; perCanale: { canale: string; ordini: number; totale: number }[] } & Metodi;
+  tavolo: { ordini: Ord[]; totale: number } & Metodi;
   banco: { vendite: number; totale: number; margherita: number; farcito: number; speciale: number };
   tranci: { margherita: number; farcito: number; speciale: number };
   je: { ok: boolean; giaPagato: number; contanti: number; ordini: number | null; modificatoDa: string | null; modificatoAt: string | null };
@@ -31,6 +32,8 @@ type Conti = {
 const euro = (n: number) => `€ ${(n ?? 0).toFixed(2).replace(".", ",")}`;
 const ora = (d: string) => new Date(d).toLocaleTimeString("it-IT", { timeZone: "Europe/Rome", hour: "2-digit", minute: "2-digit" });
 const CANALE: Record<string, string> = { walk_in: "Cassa / banco", telefono: "Telefono", online: "App ordini" };
+const divisione = (m: Metodi) =>
+  `contanti ${euro(m.contanti)} · POS ${euro(m.pos)}${m.daIncassare ? ` · da incassare ${euro(m.daIncassare)}` : ""}${m.senzaMetodo ? ` · senza metodo ${euro(m.senzaMetodo)}` : ""}`;
 
 const card: React.CSSProperties = { background: "#fff", border: "1px solid var(--border)", borderRadius: 14, padding: "14px 16px" };
 const etichetta: React.CSSProperties = { fontSize: 10, letterSpacing: 1.6, textTransform: "uppercase", color: "var(--text-muted)", fontWeight: 600 };
@@ -113,17 +116,18 @@ export default function ContiPage() {
   }, [carica]);
 
   // Caso eccezionale: il cliente deve pagare con il metodo scelto (lo scontrino è già emesso). Cambiarlo obbliga a rifare lo scontrino.
+  // Su asporto e tavolo segnare un metodo che mancava non è una correzione: si salva senza domande.
   async function correggiMetodo(o: Ord, metodo: "contanti" | "pos") {
     if (o.metodo === metodo) return;
     const scelto = o.metodo === "pos" ? "POS" : o.metodo === "contanti" ? "contanti" : "nessun metodo";
     const nuovo = metodo === "pos" ? "POS" : "contanti";
-    if (!confirm(`Il cliente aveva scelto: ${scelto}.
+    if ((o.tipo === "domicilio" || o.metodo) && !confirm(`Il cliente aveva scelto: ${scelto}.
 
 Cambiare in ${nuovo} è un caso eccezionale: lo scontrino già emesso va annullato e rifatto per l'importo giusto.
 
 Confermi la correzione dell'ordine #${o.numero}?`)) return;
     const res = await fetch("/api/conti/metodo", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ordineId: o.id, metodo }) });
-    if (res.ok) { toast.success(`Ordine #${o.numero}: pagato ${metodo === "pos" ? "con POS" : "in contanti"}`); carica(); }
+    if (res.ok) { toast.success(`Ordine #${o.numero}: ${metodo === "pos" ? "POS" : "contanti"}`); carica(); }
     else toast.error((await res.json().catch(() => ({}))).error ?? "Non riesco a correggere");
   }
 
@@ -187,7 +191,7 @@ Confermi la correzione dell'ordine #${o.numero}?`)) return;
       {conMetodo && (
         <span style={{ display: "inline-flex", gap: 4 }}>
           {(["contanti", "pos"] as const).map((m) => (
-            <button key={m} onClick={() => correggiMetodo(o, m)} title="Solo caso eccezionale: lo scontrino già emesso va rifatto"
+            <button key={m} onClick={() => correggiMetodo(o, m)} title={o.metodo ? "Solo caso eccezionale: lo scontrino già emesso va rifatto" : "Segna come ha pagato"}
               style={{
                 padding: "3px 9px", borderRadius: 10, fontSize: 11, cursor: "pointer", fontFamily: "var(--font-ui)",
                 border: `1px solid ${o.metodo === m ? "var(--text)" : "var(--border)"}`, background: o.metodo === m ? "var(--text)" : "#fff", color: o.metodo === m ? "#fff" : "var(--text-3)",
@@ -307,26 +311,31 @@ Confermi la correzione dell'ordine #${o.numero}?`)) return;
           <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
             <Kpi titolo="Incasso asporto" valore={euro(dati.asporto.totale)} nota={`${dati.asporto.ordini.length} ordini`} />
             <Kpi titolo="Scontrino medio" valore={euro(dati.asporto.ordini.length ? dati.asporto.totale / dati.asporto.ordini.length : 0)} />
+            <Kpi titolo="Contanti" valore={euro(dati.asporto.contanti)} nota="asporto" />
+            <Kpi titolo="POS" valore={euro(dati.asporto.pos)} nota="asporto" />
             <Kpi titolo="Tavolo" valore={euro(dati.tavolo.totale)} nota={`${dati.tavolo.ordini.length} ordini · riga a parte`} />
           </div>
+          {dati.asporto.senzaMetodo + dati.tavolo.senzaMetodo > 0 && (
+            <div style={{ ...card, fontSize: 12.5, color: "var(--danger)" }}>{euro(dati.asporto.senzaMetodo + dati.tavolo.senzaMetodo)} di ordini chiusi senza metodo di pagamento: tocca Contanti o POS sull'ordine qui sotto.</div>
+          )}
           <div style={{ ...card, padding: "6px 16px 10px" }}>
             <div style={{ ...etichetta, padding: "10px 0 2px" }}>Per provenienza</div>
             {dati.asporto.perCanale.map((c) => <Riga key={c.canale} a={CANALE[c.canale] ?? c.canale} nota={`${c.ordini} ordini`} b={euro(c.totale)} />)}
-            <Riga a="Totale asporto" b={euro(dati.asporto.totale)} forte />
-            <Riga a="Tavolo (a parte)" nota={`${dati.tavolo.ordini.length} ordini`} b={euro(dati.tavolo.totale)} />
+            <Riga a="Totale asporto" nota={divisione(dati.asporto)} b={euro(dati.asporto.totale)} forte />
+            <Riga a="Tavolo (a parte)" nota={`${dati.tavolo.ordini.length} ordini · ${divisione(dati.tavolo)}`} b={euro(dati.tavolo.totale)} />
           </div>
           <div style={{ ...card, padding: "6px 16px 10px" }}>
             <div style={{ ...etichetta, padding: "10px 0 6px" }}>Ordini asporto</div>
             {dati.asporto.ordini.length === 0 && <div style={{ fontSize: 13, color: "var(--text-muted)", padding: "8px 0" }}>Nessun ordine d'asporto.</div>}
-            {dati.asporto.ordini.map((o) => rigaOrdine(o, false))}
+            {dati.asporto.ordini.map((o) => rigaOrdine(o, true))}
           </div>
           {dati.tavolo.ordini.length > 0 && (
             <div style={{ ...card, padding: "6px 16px 10px" }}>
               <div style={{ ...etichetta, padding: "10px 0 6px" }}>Ordini al tavolo</div>
-              {dati.tavolo.ordini.map((o) => rigaOrdine(o, false))}
+              {dati.tavolo.ordini.map((o) => rigaOrdine(o, true))}
             </div>
           )}
-          <div style={{ fontSize: 11.5, color: "var(--text-muted)" }}>Per l'asporto il CRM non registra se il cliente ha pagato in contanti o con carta: qui vedi solo i totali.</div>
+          <div style={{ fontSize: 11.5, color: "var(--text-muted)" }}>Il metodo si segna incassando dalla pagina Ordini (Contanti o POS). Qui puoi segnarlo se manca, o correggerlo nei casi eccezionali.</div>
         </>
       )}
 
@@ -336,8 +345,8 @@ Confermi la correzione dell'ordine #${o.numero}?`)) return;
           <div style={{ ...card, padding: "8px 16px 12px" }}>
             <div style={{ ...etichetta, padding: "8px 0 2px" }}>{nomeSede} · {new Date(dati.data + "T12:00:00").toLocaleDateString("it-IT", { weekday: "long", day: "numeric", month: "long" })}</div>
             <Riga a="Domicilio" nota={`${tot?.ordini ?? 0} consegne · contanti ${euro(tot?.contanti ?? 0)} · POS ${euro(tot?.pos ?? 0)}`} b={euro(dati.totale.domicilio)} />
-            <Riga a="Asporto" nota={`${dati.asporto.ordini.length} ordini`} b={euro(dati.totale.asporto)} />
-            <Riga a="Tavolo" nota={`${dati.tavolo.ordini.length} ordini`} b={euro(dati.totale.tavolo)} />
+            <Riga a="Asporto" nota={`${dati.asporto.ordini.length} ordini · ${divisione(dati.asporto)}`} b={euro(dati.totale.asporto)} />
+            <Riga a="Tavolo" nota={`${dati.tavolo.ordini.length} ordini · ${divisione(dati.tavolo)}`} b={euro(dati.totale.tavolo)} />
             {dati.banco.vendite > 0 && (
               <Riga a="Tranci al banco" nota={`${dati.banco.vendite} ${dati.banco.vendite === 1 ? "vendita" : "vendite"}`} b={euro(dati.totale.banco)} />
             )}
@@ -388,8 +397,8 @@ Confermi la correzione dell'ordine #${o.numero}?`)) return;
               <span className="num" style={{ fontFamily: "var(--font-display)", fontSize: 28 }}>{euro(dati.totale.totalone)}</span>
             </div>
             <div style={{ marginTop: 8 }}>
-              <Riga a="Di cui contanti noti" nota="domicilio in contanti + Just Eat contanti" b={euro(dati.totale.contantiNoti)} />
-              <Riga a="Di cui carte note" nota="POS del domicilio + Just Eat già pagato" b={euro(dati.totale.carteNote)} />
+              <Riga a="Di cui contanti noti" nota="domicilio, asporto, tavolo e Just Eat" b={euro(dati.totale.contantiNoti)} />
+              <Riga a="Di cui carte note" nota="POS di domicilio, asporto e tavolo + Just Eat già pagato" b={euro(dati.totale.carteNote)} />
             </div>
             <div style={{ borderTop: "1px solid var(--border-soft)", marginTop: 10, paddingTop: 8 }}>
               <div style={{ ...etichetta, padding: "2px 0" }}>Pizze della serata</div>
@@ -414,7 +423,7 @@ Confermi la correzione dell'ordine #${o.numero}?`)) return;
                 </div>
               </div>
             )}
-            <div style={{ fontSize: 11.5, color: "var(--text-muted)", marginTop: 6 }}>Asporto, tavolo e banco non sono divisi per metodo di pagamento: per questo contanti e carte «noti» non arrivano al totale.</div>
+            <div style={{ fontSize: 11.5, color: "var(--text-muted)", marginTop: 6 }}>I tranci al banco e gli ordini senza metodo non sono divisi: per questo contanti e carte «noti» possono non arrivare al totale.</div>
           </div>
 
           {dati.perSede && (

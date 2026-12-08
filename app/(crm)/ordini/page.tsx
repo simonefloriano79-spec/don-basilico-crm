@@ -42,6 +42,10 @@ function prossimaAzione(o: any): { label: string; patch: Record<string, any> } |
   return null;
 }
 
+// Asporto e tavolo si incassano in pizzeria: il tasto di pagamento chiede come ha pagato (resta un tocco solo).
+// Il domicilio no: il metodo si sceglie quando si prende l'ordine.
+const chiedeMetodo = (o: any) => o.tipo !== "domicilio" && !!prossimaAzione(o)?.patch.pagato;
+
 function euro(n: number) {
   return `€ ${n.toFixed(2).replace(".", ",")}`;
 }
@@ -253,16 +257,16 @@ export default function OrdiniPage() {
     caricaDettaglio(ordine.id);
   };
 
-  const avanzaStato = async (ordine: any) => {
+  const avanzaStato = async (ordine: any, metodoPagamento?: "contanti" | "pos") => {
     const azione = prossimaAzione(ordine);
     if (!azione) return;
     const res = await fetch(`/api/ordini/${ordine.id}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(azione.patch),
+      body: JSON.stringify({ ...azione.patch, metodoPagamento }),
     });
     if (res.ok) {
-      toast.success(`Stato → ${STATO_LABEL[azione.patch.stato]}`);
+      toast.success(`Stato → ${STATO_LABEL[azione.patch.stato]}${metodoPagamento ? (metodoPagamento === "pos" ? " · POS" : " · contanti") : ""}`);
       caricaOrdini();
       caricaDettaglio(ordine.id);
     }
@@ -686,7 +690,24 @@ export default function OrdiniPage() {
           )}
 
           <div style={{ padding: 22, display: "flex", flexDirection: "column", gap: 8 }}>
-            {prossimaAzione(selezionato) && (
+            {chiedeMetodo(selezionato) ? (
+              <div>
+                <div style={{ fontSize: 11.5, color: "var(--text-muted)", marginBottom: 6, textAlign: "center" }}>Vai al pagamento: come paga?</div>
+                <div style={{ display: "flex", gap: 8 }}>
+                  {(["contanti", "pos"] as const).map((m) => {
+                    // Se il metodo era già stato segnato prendendo l'ordine, quel tasto resta pieno e l'altro chiaro.
+                    const pieno = !selezionato.metodoPagamento || (selezionato.metodoPagamento === "contanti") === (m === "contanti");
+                    return (
+                      <button key={m} onClick={() => avanzaStato(selezionato, m)} style={{
+                        flex: 1, background: pieno ? "var(--text)" : "#fff", color: pieno ? "#fff" : "var(--text-3)",
+                        border: `1px solid ${pieno ? "var(--text)" : "var(--border)"}`, padding: "12px 10px",
+                        borderRadius: 9, fontSize: 13, fontWeight: 600, cursor: "pointer", fontFamily: "var(--font-ui)",
+                      }}>{m === "contanti" ? "Contanti" : "POS"}</button>
+                    );
+                  })}
+                </div>
+              </div>
+            ) : prossimaAzione(selezionato) && (
               <button onClick={() => avanzaStato(selezionato)} style={{
                 background: "var(--text)", color: "#fff", border: "none", padding: "10px 18px",
                 borderRadius: 9, fontSize: 12.5, fontWeight: 500, cursor: "pointer", fontFamily: "var(--font-ui)",
