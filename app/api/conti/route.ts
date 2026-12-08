@@ -74,7 +74,7 @@ export async function GET(req: NextRequest) {
     return {
       id: o.id, numero: o.numeroOrdine, ora: o.createdAt, sedeId: o.sedeId, sede: o.sede?.nome ?? "", tipo: o.tipo, canale: o.canale,
       stato: o.stato, totale: num(o.totale), costoConsegna: num(o.costoConsegna),
-      // L'app clienti salva «carta», la cassa «pos»: per i conti sono la stessa cosa (carta al rider con il POS).
+      // L'app clienti salva «carta», la cassa «pos»: per i conti sono la stessa cosa (carta con il POS).
       metodo: o.metodoPagamento === "carta" ? "pos" : o.metodoPagamento,
       cliente: o.clienteNome, indirizzo: o.clienteIndirizzo,
       riderId: c?.fattorinoId ?? null, riderNome: c?.fattorinoNome ?? null, consegnaStato: c?.stato ?? null, consegnataAt: c?.consegnataAt ?? null,
@@ -122,6 +122,15 @@ export async function GET(req: NextRequest) {
   const somma = (lista: typeof dto) => ({ ordini: lista.length, totale: r2(lista.reduce((a, o) => a + o.totale, 0)) });
   const asp = dto.filter((o) => o.tipo === "asporto");
   const tav = dto.filter((o) => o.tipo === "tavolo");
+  // Come è stato incassato. Senza metodo: «da incassare» se l'ordine è ancora aperto, «senza metodo» se è già chiuso.
+  const perMetodo = (lista: typeof dto) => {
+    const tot = (f: (o: (typeof dto)[number]) => boolean) => somma(lista.filter(f)).totale;
+    return {
+      contanti: tot((o) => o.metodo === "contanti"), pos: tot((o) => o.metodo === "pos"),
+      daIncassare: tot((o) => !o.metodo && o.stato !== "consegnato"), senzaMetodo: tot((o) => !o.metodo && o.stato === "consegnato"),
+    };
+  };
+  const metodiAsporto = perMetodo(asp), metodiTavolo = perMetodo(tav);
   const perCanale = (["walk_in", "telefono", "online"] as const).map((c) => ({ canale: c, ...somma(asp.filter((o) => o.canale === c)) }));
 
   // ── JUST EAT (inserito a mano) ───────────────────────────────────────────────────────
@@ -192,8 +201,8 @@ export async function GET(req: NextRequest) {
   const totale = {
     domicilio: totDomicilio, asporto: totAsporto, tavolo: totTavolo, banco: banco.totale, justEat: r2(je.giaPagato + je.contanti),
     totalone: r2(totDomicilio + totAsporto + totTavolo + banco.totale + je.giaPagato + je.contanti),
-    contantiNoti: r2(totDom.contanti + je.contanti), // domicilio in contanti + Just Eat in contanti
-    carteNote: r2(totDom.pos + je.giaPagato),        // POS del domicilio + Just Eat già pagato
+    contantiNoti: r2(totDom.contanti + metodiAsporto.contanti + metodiTavolo.contanti + je.contanti), // domicilio, asporto, tavolo e Just Eat
+    carteNote: r2(totDom.pos + metodiAsporto.pos + metodiTavolo.pos + je.giaPagato),                   // POS + Just Eat già pagato
     ordiniInCorso: dto.filter((o) => !["consegnato", "pronto"].includes(o.stato)).length,
   };
 
@@ -227,8 +236,8 @@ export async function GET(req: NextRequest) {
       },
       rider,
     },
-    asporto: { ...somma(asp), perCanale, ordini: asp },
-    tavolo: { ...somma(tav), ordini: tav },
+    asporto: { ...somma(asp), ...metodiAsporto, perCanale, ordini: asp },
+    tavolo: { ...somma(tav), ...metodiTavolo, ordini: tav },
     banco, tranci, je: { ...je, ordini: jeOrdini }, pizze, totale, perSede,
   });
 }

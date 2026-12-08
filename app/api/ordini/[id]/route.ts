@@ -51,7 +51,7 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
 
   const body = await req.json();
   const user = session.user as any;
-  const { stato, stampato, note, pagato } = body;
+  const { stato, stampato, note, pagato, metodoPagamento } = body;
 
   const STATI_FLOW = ["nuovo", "confermato", "in_preparazione", "pronto", "consegnato", "annullato"];
 
@@ -75,6 +75,8 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
       ...(stato && { stato }),
       ...(stampato !== undefined && { stampato }),
       ...(pagato !== undefined && { pagato }),
+      // Come ha pagato il cliente all'incasso (asporto e tavolo): serve ai Conti.
+      ...(["contanti", "pos"].includes(metodoPagamento) && { metodoPagamento }),
       ...(stato === "pronto" && { oraEffettivaPronte: new Date() }),
     },
     include: { items: RIGHE_CON_CATEGORIA, sede: { select: { nome: true } } },
