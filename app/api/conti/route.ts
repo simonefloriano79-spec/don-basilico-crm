@@ -140,6 +140,17 @@ export async function GET(req: NextRequest) {
     console.error("Conti: tabella conti_je non leggibile:", e?.message ?? e);
   }
 
+  // Numero di ordini Just Eat: colonna aggiunta dopo (prisma/sql/conti_je_ordini.sql), letta a parte.
+  let jeOrdini: number | null = null;
+  try {
+    const righe = sedeFiltro
+      ? await prisma.$queryRaw<{ n: number }[]>`SELECT COALESCE(SUM(ordini), 0)::int AS "n" FROM conti_je WHERE giorno = ${data}::date AND sede_id = ${sedeFiltro}::uuid`
+      : await prisma.$queryRaw<{ n: number }[]>`SELECT COALESCE(SUM(ordini), 0)::int AS "n" FROM conti_je WHERE giorno = ${data}::date`;
+    jeOrdini = righe[0]?.n ?? 0;
+  } catch (e: any) {
+    console.error("Conti: colonna ordini di conti_je non leggibile:", e?.message ?? e);
+  }
+
   // ── PIZZE: nostre (dagli ordini) + Just Eat (a mano) ─────────────────────────────────
   const nostrePerSede = await pizzePerSede(inizio, fine, sedeFiltro).catch(() => new Map<string, PizzeSede>());
   const jePizze = await pizzeJePerSede(data, sedeFiltro);
@@ -218,6 +229,6 @@ export async function GET(req: NextRequest) {
     },
     asporto: { ...somma(asp), perCanale, ordini: asp },
     tavolo: { ...somma(tav), ordini: tav },
-    banco, tranci, je, pizze, totale, perSede,
+    banco, tranci, je: { ...je, ordini: jeOrdini }, pizze, totale, perSede,
   });
 }
