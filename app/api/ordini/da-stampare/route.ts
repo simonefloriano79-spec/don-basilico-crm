@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { RIGHE_CON_CATEGORIA, conRigheOrdinate } from "@/lib/ordine-righe";
 import { FILTRO_ACCETTAZIONE } from "@/lib/accettazione";
 
 // GET /api/ordini/da-stampare?sedeId= — ordini della sede mai stampati (es. presi da telefono/tablet o accettati
@@ -23,9 +24,9 @@ export async function GET(req: NextRequest) {
       createdAt: { gte: new Date(Date.now() - 24 * 3600 * 1000) },
       NOT: { ...FILTRO_ACCETTAZIONE, stato: "nuovo" },
     },
-    include: { items: true, sede: { select: { nome: true } } },
+    include: { items: RIGHE_CON_CATEGORIA, sede: { select: { nome: true } } },
     orderBy: { createdAt: "asc" },
     take: 5,
   });
-  return NextResponse.json(ordini);
+  return NextResponse.json(ordini.map(conRigheOrdinate));
 }

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { RIGHE_CON_CATEGORIA, conRigheOrdinate } from "@/lib/ordine-righe";
 import { prossimoNumeroOrdine } from "@/lib/numero-ordine";
 import { prezzaRigheCassa } from "@/lib/ordini-cassa";
 import { scontoCassaValido } from "@/lib/sconto-cassa";
@@ -49,7 +50,7 @@ export async function GET(req: NextRequest) {
       ...filtroGiorno(searchParams.get("giorno")),
     },
     include: {
-      items: true,
+      items: RIGHE_CON_CATEGORIA,
       sede: { select: { nome: true, slug: true } },
       cliente: { select: { nome: true, telefono: true } },
     },
@@ -57,7 +58,7 @@ export async function GET(req: NextRequest) {
     take: limit,
   });
 
-  return NextResponse.json(ordini);
+  return NextResponse.json(ordini.map(conRigheOrdinate));
 }
 
 // POST /api/ordini
@@ -172,7 +173,7 @@ export async function POST(req: NextRequest) {
       items: { create: itemsData },
     },
     include: {
-      items: true,
+      items: RIGHE_CON_CATEGORIA,
       sede: { select: { nome: true } },
     },
   });
@@ -186,5 +187,5 @@ export async function POST(req: NextRequest) {
     },
   });
 
-  return NextResponse.json(ordine, { status: 201 });
+  return NextResponse.json(conRigheOrdinate(ordine), { status: 201 });
 }

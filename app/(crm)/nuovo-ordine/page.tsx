@@ -6,6 +6,7 @@ import { useSession } from "next-auth/react";
 import toast from "react-hot-toast";
 import { useRouter } from "next/navigation";
 import { stampaBrowser } from "@/lib/print";
+import { ordinaRighe } from "@/lib/ordine-righe";
 import { RICHIESTE_RAPIDE, cambiaRichiesta, haRichiesta, nomeCassa } from "@/lib/nomi-cassa";
 import { ordineApiPerStampa } from "@/lib/ordine-utils";
 import { bozzaPiena, cancellaBozza, leggiBozza, salvaBozza } from "@/lib/bozza-cassa";
@@ -716,7 +717,7 @@ function CartContents({ cart, setCart, canale, setCanale, tipo, setTipo, tavolo,
           <div style={{ textAlign: "center", padding: "36px 0", color: "var(--text-faint)", fontSize: 13 }}>
             Tocca una pizza dal menù per iniziare l'ordine
           </div>
-        ) : cart.map((item: CartItem) => (
+        ) : ordinaRighe<CartItem>(cart, (c) => [c.categoria, c.nome]).map((item: CartItem) => (
           <div key={item.cartId} style={{ marginBottom: 12 }}>
             <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
               <div style={{ flex: 1, minWidth: 0 }}>
@@ -1017,7 +1018,7 @@ export default function NuovoOrdinePage() {
         const libera = parti.filter((p) => !/^IMPASTO /i.test(p) && !/^(senza|con):/i.test(p)).join(" | ");
         // Riga da tenere com'è: combo, prodotto non più nel menù, extra di sede, oppure extra/impasto che non si riconoscono.
         const bloccata = (): CartItem => ({
-          cartId: crypto.randomUUID(), menuItemId: it.menuItemId ?? "", nome: it.nomeSnapshot, categoria: m?.categoria ?? "extra",
+          cartId: crypto.randomUUID(), menuItemId: it.menuItemId ?? "", nome: it.nomeSnapshot, categoria: m?.categoria ?? it.menuItem?.categoria ?? it.sedeExtra?.categoria ?? "extra",
           prezzoBase: prezzoRiga, qty: it.quantita, ingredientiRimossi: [], ingredientiAggiunti: [], noteItem: noteRiga, prezzoTotaleItem: prezzoRiga,
           conservaRigaId: it.id,
         });
@@ -1218,7 +1219,7 @@ export default function NuovoOrdinePage() {
       if (stampaQui) await stampaBrowser({
         numero: ordine.numeroOrdine, ordineId: ordine.id, sede: nomeSede, canale, tipo, tavolo: tipo === "tavolo" ? tavolo.trim() : undefined, cliente: clienteNome || (tipo === "tavolo" ? `Tavolo ${tavolo.trim()}` : "Cliente anonimo"), telefono: clienteTel, indirizzo: clienteIndirizzo,
         nomeCitofono: tipo === "domicilio" ? (nomeCitofono || clienteNome || undefined) : undefined,
-        items: [...cart.map((c) => ({
+        items: [...ordinaRighe(cart, (c) => [c.categoria, c.nome]).map((c) => ({
           nome: c.nome, qty: c.qty, prezzo: c.prezzoTotaleItem,
           note: noteRiga(c) || undefined,
         })), ...(conCoperto && coperti ? [{ nome: NOME_COPERTO, qty: coperti, prezzo: PREZZO_COPERTO }] : [])],
