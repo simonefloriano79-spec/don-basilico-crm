@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { RIGHE_CON_CATEGORIA, conRigheOrdinate } from "@/lib/ordine-righe";
 import { timbraOrdine, ripristinaSconto } from "@/lib/fedelta";
 import { richiedeAccettazione } from "@/lib/accettazione";
 import { inviaPushCliente } from "@/lib/push";
@@ -40,7 +41,7 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
     return NextResponse.json({ error: "Permesso negato" }, { status: 403 });
   }
 
-  return NextResponse.json(ordine);
+  return NextResponse.json(conRigheOrdinate(ordine));
 }
 
 // PATCH /api/ordini/[id] - aggiorna stato o stampato
@@ -76,7 +77,7 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
       ...(pagato !== undefined && { pagato }),
       ...(stato === "pronto" && { oraEffettivaPronte: new Date() }),
     },
-    include: { items: true, sede: { select: { nome: true } } },
+    include: { items: RIGHE_CON_CATEGORIA, sede: { select: { nome: true } } },
   });
 
   // Log cambio stato
@@ -109,7 +110,7 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
     });
   }
 
-  return NextResponse.json(ordineAggiornato);
+  return NextResponse.json(conRigheOrdinate(ordineAggiornato));
 }
 
 // PUT /api/ordini/[id] — MODIFICA di un ordine già confermato dalla cassa (il cliente richiama: «aggiungi / togli / cambia una pizza»).
@@ -209,7 +210,7 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
         totale,
         items: { deleteMany: {}, create: esito.itemsData as any },
       },
-      include: { items: true, sede: { select: { nome: true } } },
+      include: { items: RIGHE_CON_CATEGORIA, sede: { select: { nome: true } } },
     });
     // Nello storico resta chi ha cambiato il tipo e quando (il totale cambia con il costo di consegna).
     const nota = cambiaTipo ? notaCambioTipo(ordine.tipo, tipo) : "Ordine modificato dalla cassa";
@@ -220,7 +221,7 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
     return o;
   });
 
-  return NextResponse.json({ ...aggiornato, riderDaAvvisare });
+  return NextResponse.json({ ...conRigheOrdinate(aggiornato), riderDaAvvisare });
 }
 
 // DELETE /api/ordini/[id] — cancellazione DEFINITIVA, solo per il super admin e solo per ordini già ANNULLATI
