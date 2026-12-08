@@ -43,5 +43,17 @@ export async function PUT(req: NextRequest) {
     console.error("Pizze Just Eat non salvate:", e?.message ?? e);
     return NextResponse.json({ error: "Importi salvati, ma le pizze no: manca la colonna nel database (SQL conti_je_pizze da eseguire)" }, { status: 500 });
   }
+
+  // Numero di ordini Just Eat (prisma/sql/conti_je_ordini.sql). Se la pagina è vecchia non lo manda: non si tocca.
+  if (body.ordini !== undefined) {
+    const ordini = Math.round(Number(body.ordini));
+    if (!Number.isFinite(ordini) || ordini < 0 || ordini > 1000) return NextResponse.json({ error: "Numero di ordini non valido" }, { status: 400 });
+    try {
+      await prisma.$executeRaw`UPDATE conti_je SET ordini = ${ordini} WHERE sede_id = ${sedeId}::uuid AND giorno = ${body.data}::date`;
+    } catch (e: any) {
+      console.error("Ordini Just Eat non salvati:", e?.message ?? e);
+      if (ordini > 0) return NextResponse.json({ error: "Importi salvati, ma il numero di ordini no: manca la colonna nel database (SQL conti_je_ordini da eseguire)" }, { status: 500 });
+    }
+  }
   return NextResponse.json({ ok: true });
 }

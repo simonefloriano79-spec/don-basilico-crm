@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useSession } from "next-auth/react";
 import toast from "react-hot-toast";
 import { TRANCI, pezziBanco } from "@/lib/banco";
@@ -22,7 +22,7 @@ type Conti = {
   tavolo: { ordini: Ord[]; totale: number };
   banco: { vendite: number; totale: number; margherita: number; farcito: number; speciale: number };
   tranci: { margherita: number; farcito: number; speciale: number };
-  je: { ok: boolean; giaPagato: number; contanti: number; modificatoDa: string | null; modificatoAt: string | null };
+  je: { ok: boolean; giaPagato: number; contanti: number; ordini: number | null; modificatoDa: string | null; modificatoAt: string | null };
   pizze: { ok: boolean; nostre: number; maxi: number; justEat: number; totale: number; asporto: number; domicilio: number; tavolo: number };
   totale: { domicilio: number; asporto: number; tavolo: number; banco: number; justEat: number; totalone: number; contantiNoti: number; carteNote: number; ordiniInCorso: number };
   perSede: { sedeId: string; nome: string; domicilio: number; asporto: number; tavolo: number; banco: number; justEatGiaPagato: number; justEatContanti: number; totale: number; pizzeNostre: number; pizzeJustEat: number; pizzeTotali: number }[] | null;
@@ -76,6 +76,9 @@ export default function ContiPage() {
   const [jeGia, setJeGia] = useState("");
   const [jeCont, setJeCont] = useState("");
   const [jePizze, setJePizze] = useState("");
+  const [jeOrdini, setJeOrdini] = useState("");
+  // Sede e giorno del modulo Just Eat che si sta compilando: finché non si salva, l'aggiornamento automatico non lo tocca.
+  const jeInScrittura = useRef<string | null>(null);
   const [jeSalvando, setJeSalvando] = useState(false);
 
   useEffect(() => {
@@ -93,6 +96,9 @@ export default function ContiPage() {
     const d: Conti = await res.json();
     setDati(d);
     if (!giorno) setGiorno(d.data);
+    if (jeInScrittura.current === `${d.sedeId}|${d.data}`) return;
+    jeInScrittura.current = null;
+    setJeOrdini(d.je.ordini ? String(d.je.ordini) : "");
     setJeGia(d.je.giaPagato ? String(d.je.giaPagato).replace(".", ",") : "");
     setJeCont(d.je.contanti ? String(d.je.contanti).replace(".", ",") : "");
     setJePizze(d.pizze?.justEat ? String(d.pizze.justEat) : "");
@@ -134,10 +140,10 @@ Confermi la correzione dell'ordine #${o.numero}?`)) return;
     setJeSalvando(true);
     const res = await fetch("/api/conti/je", {
       method: "PUT", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ sedeId: dati.sedeId, data: dati.data, giaPagato: jeGia || "0", contanti: jeCont || "0", pizze: jePizze || "0" }),
+      body: JSON.stringify({ sedeId: dati.sedeId, data: dati.data, giaPagato: jeGia || "0", contanti: jeCont || "0", pizze: jePizze || "0", ordini: jeOrdini || "0" }),
     });
     setJeSalvando(false);
-    if (res.ok) { toast.success("Incasso Just Eat salvato"); carica(); }
+    if (res.ok) { jeInScrittura.current = null; toast.success("Incasso Just Eat salvato"); carica(); }
     else toast.error((await res.json().catch(() => ({}))).error ?? "Non riesco a salvare");
   }
 
@@ -147,6 +153,11 @@ Confermi la correzione dell'ordine #${o.numero}?`)) return;
     const n = new Date(Date.UTC(y, m - 1, d + delta));
     setGiorno(n.toISOString().slice(0, 10));
   }
+
+  const scriviJe = (imposta: (v: string) => void, valore: string) => {
+    jeInScrittura.current = `${dati?.sedeId}|${dati?.data}`;
+    imposta(valore);
+  };
 
   const tot = dati?.domicilio.totali;
   const unaSede = !!dati?.sedeId;
@@ -337,6 +348,7 @@ Confermi la correzione dell'ordine #${o.numero}?`)) return;
                 <div>
                   <div style={{ fontSize: 13 }}>Just Eat</div>
                   <div style={{ fontSize: 11.5, color: "var(--text-muted)" }}>
+                    {dati.je.ordini ? `${dati.je.ordini} ${dati.je.ordini === 1 ? "ordine" : "ordini"} · ` : ""}
                     {unaSede ? "Inseriscilo a mano a fine serata" : "Somma delle sedi (si inserisce dentro ogni sede)"}
                     {dati.je.modificatoDa && dati.je.modificatoAt ? ` · salvato da ${dati.je.modificatoDa} alle ${ora(dati.je.modificatoAt)}` : ""}
                   </div>
@@ -348,17 +360,22 @@ Confermi la correzione dell'ordine #${o.numero}?`)) return;
                 <div style={{ display: "flex", gap: 10, flexWrap: "wrap", marginTop: 8, alignItems: "flex-end" }}>
                   <label style={{ fontSize: 11.5, color: "var(--text-muted)", display: "flex", flexDirection: "column", gap: 3 }}>
                     Già pagato (carta online)
-                    <input inputMode="decimal" placeholder="0,00" value={jeGia} onChange={(e) => setJeGia(e.target.value)}
+                    <input inputMode="decimal" placeholder="0,00" value={jeGia} onChange={(e) => scriviJe(setJeGia, e.target.value)}
                       style={{ width: 130, padding: "8px 10px", borderRadius: 9, border: "1px solid var(--border)", fontSize: 14, fontFamily: "var(--font-ui)" }} />
                   </label>
                   <label style={{ fontSize: 11.5, color: "var(--text-muted)", display: "flex", flexDirection: "column", gap: 3 }}>
                     Contanti
-                    <input inputMode="decimal" placeholder="0,00" value={jeCont} onChange={(e) => setJeCont(e.target.value)}
+                    <input inputMode="decimal" placeholder="0,00" value={jeCont} onChange={(e) => scriviJe(setJeCont, e.target.value)}
+                      style={{ width: 130, padding: "8px 10px", borderRadius: 9, border: "1px solid var(--border)", fontSize: 14, fontFamily: "var(--font-ui)" }} />
+                  </label>
+                  <label style={{ fontSize: 11.5, color: "var(--text-muted)", display: "flex", flexDirection: "column", gap: 3 }}>
+                    N. ordini Just Eat
+                    <input inputMode="numeric" placeholder="0" value={jeOrdini} onChange={(e) => scriviJe(setJeOrdini, e.target.value.replace(/\D/g, ""))}
                       style={{ width: 130, padding: "8px 10px", borderRadius: 9, border: "1px solid var(--border)", fontSize: 14, fontFamily: "var(--font-ui)" }} />
                   </label>
                   <label style={{ fontSize: 11.5, color: "var(--text-muted)", display: "flex", flexDirection: "column", gap: 3 }}>
                     N. pizze Just Eat
-                    <input inputMode="numeric" placeholder="0" value={jePizze} onChange={(e) => setJePizze(e.target.value.replace(/\D/g, ""))}
+                    <input inputMode="numeric" placeholder="0" value={jePizze} onChange={(e) => scriviJe(setJePizze, e.target.value.replace(/\D/g, ""))}
                       style={{ width: 110, padding: "8px 10px", borderRadius: 9, border: "1px solid var(--border)", fontSize: 14, fontFamily: "var(--font-ui)" }} />
                   </label>
                   <button onClick={salvaJe} disabled={jeSalvando} style={{ ...btn(true), padding: "9px 18px" }}>{jeSalvando ? "Salvo…" : "Salva Just Eat"}</button>
