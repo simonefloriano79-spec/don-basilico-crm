@@ -29,13 +29,13 @@ export default function PrivacyPage() {
       <p style={p}><strong>Per comunicazioni promozionali</strong> (facoltativo): solo se dai il consenso con l'apposita casella, per inviarti offerte e novità. Puoi non darlo e ordinare comunque.</p>
 
       <h2 style={h2}>A chi li comunichiamo</h2>
-      <p style={p}>Al personale della pizzeria che prepara e consegna l'ordine e ai fornitori tecnici che ci permettono di offrire il servizio (hosting, database, invio SMS e verifica del numero di telefono, mappe per le zone di consegna, recapito delle notifiche tramite i servizi di Google e dei produttori dei telefoni), che trattano i dati solo per nostro conto. Non vendiamo i tuoi dati.</p>
+      <p style={p}>Al personale della pizzeria che prepara e consegna l'ordine e ai fornitori tecnici che ci permettono di offrire il servizio (hosting, database, invio SMS e verifica del numero di telefono, mappe per le zone di consegna, recapito delle notifiche tramite i servizi di Google e di Apple), che trattano i dati solo per nostro conto. Non vendiamo i tuoi dati.</p>
 
       <h2 style={h2}>Per quanto tempo</h2>
       <p style={p}>Per il tempo necessario alle finalità indicate; i dati degli ordini che servono alla contabilità sono conservati per i termini previsti dalla legge. I dati della tessera restano finché la tessera è attiva; puoi chiederne la cancellazione in qualsiasi momento.</p>
 
       <h2 style={h2}>Eliminare il tuo account</h2>
-      <p style={p}>Puoi chiedere la cancellazione dell'account e dei dati in qualsiasi momento: i passaggi sono su <a href="/ordina/elimina-account" style={{ color: "var(--accent-ink)", textDecoration: "underline" }}>questa pagina</a>.</p>
+      <p style={p}>Puoi eliminare l'account e i dati in qualsiasi momento, direttamente dall'app o dal sito: il pulsante è su <a href="/ordina/elimina-account" style={{ color: "var(--accent-ink)", textDecoration: "underline" }}>questa pagina</a>.</p>
 
       <h2 style={h2}>I tuoi diritti</h2>
       <p style={p}>Puoi chiedere accesso, rettifica, cancellazione, limitazione e portabilità dei tuoi dati, opporti al trattamento e revocare in qualsiasi momento il consenso al marketing, senza effetti sui trattamenti già fatti. Puoi presentare reclamo al Garante per la protezione dei dati personali (garanteprivacy.it).</p>

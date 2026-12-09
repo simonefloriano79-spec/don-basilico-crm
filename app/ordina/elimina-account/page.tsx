@@ -1,4 +1,5 @@
 import { TITOLARE } from "@/lib/privacy";
+import EliminaAccountBottone from "./EliminaAccountBottone";
 
 // Pagina pubblica per chiedere la cancellazione dell'account e dei dati (richiesta da Google Play per le app con registrazione).
 export const metadata = { title: "Elimina il tuo account — Don Basilico" };
@@ -17,7 +18,11 @@ export default function EliminaAccountPage() {
       <h1 style={{ fontFamily: "var(--font-display)", fontSize: 26, color: "var(--text)", textAlign: "center" }}>Elimina il tuo account</h1>
       <p style={{ ...p, textAlign: "center", color: "var(--text-muted)" }}>App «Don Basilico – Ordina pizza» e sito ordina.donbasilico.it</p>
 
-      <h2 style={h2}>Come chiedere l'eliminazione</h2>
+      <h2 style={h2}>Eliminalo subito, dall'app</h2>
+      <p style={p}>Se sei collegato con il tuo numero, premi il pulsante qui sotto: l'account viene eliminato subito, senza aspettare.</p>
+      <EliminaAccountBottone />
+
+      <h2 style={h2}>Se non riesci ad accedere</h2>
       <ol style={{ margin: "0 0 8px", paddingLeft: 20 }}>
         <li style={li}>Scrivici da un indirizzo email qualsiasi a <a href={`mailto:${email}?subject=${oggetto}&body=${corpo}`} style={{ color: "var(--accent-ink)", textDecoration: "underline" }}>{email}</a> con oggetto «Eliminazione account Don Basilico».</li>
         <li style={li}>Indica il <strong>numero di telefono</strong> con cui ti sei registrato e il tuo nome.</li>
@@ -41,7 +46,7 @@ export default function EliminaAccountPage() {
       <p style={p}>Per accedere ai tuoi dati, correggerli o fare reclamo vedi l'<a href="/ordina/privacy" style={{ color: "var(--accent-ink)", textDecoration: "underline" }}>informativa privacy</a>. Titolare del trattamento: {TITOLARE.ragioneSociale}, {TITOLARE.indirizzo}.</p>
 
       <h2 style={h2}>English summary</h2>
-      <p style={p}>To delete your Don Basilico account and personal data, email {email} with the subject «Eliminazione account Don Basilico» and the phone number you registered with. We confirm ownership of the number, delete your profile, addresses, loyalty card, consents and notification tokens within 30 days, and keep only the order records that tax law requires us to retain.</p>
+      <p style={p}>When signed in you can delete your account instantly with the button above (also reachable in the app from the home screen: «Elimina il mio account»). Otherwise, to delete your Don Basilico account and personal data, email {email} with the subject «Eliminazione account Don Basilico» and the phone number you registered with. We confirm ownership of the number, delete your profile, addresses, loyalty card, consents and notification tokens within 30 days, and keep only the order records that tax law requires us to retain.</p>
     </div>
   );
 }
