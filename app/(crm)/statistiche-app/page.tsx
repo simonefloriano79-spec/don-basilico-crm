@@ -57,9 +57,9 @@ export default async function StatisticheAppPage() {
     safe(() => prisma.$queryRawUnsafe<RigaSorgente[]>(`
       select case when sorgente like '%instagram%' then 'instagram' when sorgente like '%facebook%' then 'facebook' else coalesce(sorgente, 'diretto') end as sorgente,
         count(*) filter (where tipo = 'pagina_app')::int as n,
-        count(*) filter (where tipo in ('tocco_play', 'tocco_installa'))::int as tocchi
+        count(*) filter (where tipo in ('tocco_play', 'tocco_appstore', 'tocco_installa'))::int as tocchi
       from eventi_app
-      where tipo in ('pagina_app', 'tocco_play', 'tocco_installa') and created_at >= now() - interval '30 days'
+      where tipo in ('pagina_app', 'tocco_play', 'tocco_appstore', 'tocco_installa') and created_at >= now() - interval '30 days'
       group by 1 order by n desc limit 10`)),
     safe(() => prisma.$queryRawUnsafe<RigaGiorno[]>(`
       select to_char((created_at at time zone 'Europe/Rome')::date, 'YYYY-MM-DD') as giorno, tipo, count(*)::int as n from eventi_app
@@ -137,7 +137,7 @@ export default async function StatisticheAppPage() {
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))", gap: 12, marginBottom: 18 }}>
           <div style={card}>
             <div style={{ fontSize: 12, fontWeight: 600, marginBottom: 8 }}>Che telefono usano (ultimi 30 giorni)</div>
-            {(["pagina_app", "tocco_play", "tocco_installa"] as const).map((t) => (
+            {(["pagina_app", "tocco_appstore", "tocco_play", "tocco_installa"] as const).map((t) => (
               <div key={t} style={{ fontSize: 12.5, marginBottom: 6, color: "var(--text-2)" }}>
                 <span style={{ color: "var(--text-muted)" }}>{ETICHETTE_EVENTO[t]}: </span>
                 {piattaformeTipo(t).length ? piattaformeTipo(t).sort((a, b) => b.n - a.n).map((r) => `${NOME_PIATTAFORMA[r.piattaforma] ?? r.piattaforma} ${r.n}`).join(" · ") : "—"}
@@ -166,7 +166,7 @@ export default async function StatisticheAppPage() {
                 <tr key={g}>
                   <td style={td}>{dataIt(g)}</td>
                   <td style={tdNum}>{cella(g, ["pagina_app"])}</td>
-                  <td style={tdNum}>{cella(g, ["tocco_play", "tocco_installa"])}</td>
+                  <td style={tdNum}>{cella(g, ["tocco_play", "tocco_appstore", "tocco_installa"])}</td>
                   <td style={tdNum}>{cella(g, ["installata"])}</td>
                   <td style={tdNum}>{cella(g, ["apertura_app", "apertura_nativa"])}</td>
                 </tr>
