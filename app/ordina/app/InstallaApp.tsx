@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { inAppNativa, URL_PLAY_STORE } from "@/lib/app-nativa";
+import { inAppNativa } from "@/lib/app-nativa";
+import BadgeNegozi from "../BadgeNegozi";
 import { segnala } from "@/lib/eventi-app";
 
 type Telefono = "android" | "ios" | "computer";
@@ -75,7 +76,7 @@ export default function InstallaApp({ qrSvg }: { qrSvg: string }) {
     setEvento(null);
   };
 
-  // Il pulsante nero: dove il browser lo permette parte l'installazione, altrimenti (iPhone, altri browser) si aprono i passaggi.
+  // Installazione dal browser (seconda scelta, sotto il badge dello store): dove il browser lo permette parte l'installazione, altrimenti (iPhone, altri browser) si aprono i passaggi.
   const clicInstalla = () => {
     segnala("tocco_installa");
     if (telefono === "android" && evento && !appInterna) { installa(); return; }
@@ -110,7 +111,7 @@ export default function InstallaApp({ qrSvg }: { qrSvg: string }) {
     <div style={contenitore}>
       {Testata}
 
-      {appInterna && !installata && (
+      {appInterna && aperto && !installata && (
         <div role="note" style={{ background: "#FFFFFF", border: `1px solid ${BORDO}`, borderRadius: 16, padding: "14px 16px", fontSize: 14, lineHeight: 1.5 }}>
           <strong>Apri questa pagina nel browser.</strong> Stai usando il browser interno di un'altra app (Instagram, Facebook…), che non permette l'installazione: apri il link in <strong>{ios ? "Safari" : "Chrome"}</strong> (tocca i tre puntini o l'icona di condivisione e scegli «Apri nel browser»).
         </div>
@@ -139,6 +140,7 @@ export default function InstallaApp({ qrSvg }: { qrSvg: string }) {
           <p style={{ fontSize: 13.5, color: "#5F6457", lineHeight: 1.5, margin: "6px 0 0" }}>
             Apri la fotocamera e inquadra il codice. Oppure vai su <strong>ordina.donbasilico.it/app</strong> dal telefono.
           </p>
+          <div style={{ marginTop: 16 }}><BadgeNegozi telefono="computer" /></div>
         </div>
       ) : (
         <details open={aperto} onToggle={(e) => setAperto((e.currentTarget as HTMLDetailsElement).open)} style={{ background: "transparent", borderRadius: 16 }}>
@@ -170,22 +172,13 @@ export default function InstallaApp({ qrSvg }: { qrSvg: string }) {
           <a href="/ordina" style={{ width: "100%", height: 58, borderRadius: 18, background: TESTO, color: "#FFFFFF", fontSize: 17, fontWeight: 600, display: "flex", alignItems: "center", justifyContent: "center", textDecoration: "none" }}>Ordina ora</a>
         ) : (
           <>
-            {telefono === "android" && (
+            {telefono !== "computer" && (
               <>
-                <a href={URL_PLAY_STORE} onClick={() => segnala("tocco_play")} style={{ width: "100%", height: 58, borderRadius: 18, background: TESTO, color: "#FFFFFF", fontSize: 17, fontWeight: 600, display: "flex", alignItems: "center", justifyContent: "center", gap: 10, textDecoration: "none" }}>
-                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke={VERDE} strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 4v11" /><path d="M7 10l5 5 5-5" /><path d="M5 20h14" /></svg>
-                  Scarica l'app da Google Play
-                </a>
+                <BadgeNegozi telefono={telefono} />
                 <button type="button" onClick={clicInstalla} style={{ width: "100%", minHeight: 44, border: "none", background: "transparent", color: "#5F6457", fontSize: 14, cursor: "pointer", fontFamily: "inherit" }}>
                   Oppure installala dal browser
                 </button>
               </>
-            )}
-            {telefono === "ios" && (
-              <button type="button" onClick={clicInstalla} style={{ width: "100%", height: 58, border: "none", borderRadius: 18, background: TESTO, color: "#FFFFFF", fontSize: 17, fontWeight: 600, display: "flex", alignItems: "center", justifyContent: "center", gap: 10, cursor: "pointer", fontFamily: "inherit" }}>
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke={VERDE} strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 4v11" /><path d="M7 10l5 5 5-5" /><path d="M5 20h14" /></svg>
-                Installa l'app
-              </button>
             )}
             {esito === "no" && <p style={{ margin: "2px 0 0", fontSize: 13, color: "#5F6457", textAlign: "center" }}>Nessun problema: puoi installarla più tardi dal menu del browser.</p>}
             <a href="/ordina" style={{ width: "100%", minHeight: 48, display: "flex", alignItems: "center", justifyContent: "center", color: "#3E4237", fontSize: 15, fontWeight: 500, textDecoration: "underline", textUnderlineOffset: 3 }}>Continua senza installare</a>

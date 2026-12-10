@@ -4,7 +4,8 @@ import { useEffect, useRef, useState } from "react";
 import { COSTO_CONSEGNA_DEFAULT } from "@/lib/consegna";
 import PaginaTessera from "./PaginaTessera";
 import BoxNotifiche from "./Notifiche";
-import { inAppNativa, URL_PLAY_STORE } from "@/lib/app-nativa";
+import { inAppNativa } from "@/lib/app-nativa";
+import BadgeNegozi from "./BadgeNegozi";
 import { segnala, segnalaOrdine } from "@/lib/eventi-app";
 import { allergeniProdotto, allergeniCombo, testoAllergeni } from "@/lib/allergeni";
 import { bevandaAmmessaInCombo, leggiComboConfig, leggiComboScelte, testoDettaglioCombo, type ComboScelte } from "@/lib/combo";
@@ -315,9 +316,6 @@ function CartaFedelta({ tessera, onApri }: { tessera: Tessera | null; onApri: ()
   );
 }
 
-// Registrazione dell'evento di installazione (arriva una volta sola, spesso prima che il pulsante sia visibile).
-let eventoInstalla: any = null;
-
 type ModoLogo = "grande" | "registrazione" | "home" | "piccolo" | "nascosto";
 function Testata({ modo }: { modo: ModoLogo }) {
   if (modo === "nascosto") return null;
@@ -336,93 +334,25 @@ function Testata({ modo }: { modo: ModoLogo }) {
   );
 }
 
-// "Scarica sul tuo cellulare": installa l'app (aggiunge l'icona alla schermata Home). Dove il browser lo permette
-// (Android/Chrome) parte l'installazione; altrove (iPhone, altri browser) mostra i passaggi.
-function BottoneInstalla({ discreto = false }: { discreto?: boolean }) {
-  const [installata, setInstallata] = useState(false);
-  const [aiuto, setAiuto] = useState(false);
+// «Scarica l'app»: i badge ufficiali degli store (iPhone → App Store, Android → Google Play, computer → tutti e due).
+// Chi sta già usando l'app (dello store o l'icona aggiunta dal browser) non vede nulla.
+function ScaricaApp() {
+  const [telefono, setTelefono] = useState<"android" | "ios" | "computer" | null>(null);
 
   useEffect(() => {
-    const standalone = window.matchMedia("(display-mode: standalone)").matches || (navigator as any).standalone === true;
-    if (standalone || inAppNativa()) setInstallata(true);
-    const fatto = () => { setInstallata(true); segnala("installata"); };
+    const fatto = () => { setTelefono(null); segnala("installata"); };
     window.addEventListener("appinstalled", fatto);
+    const standalone = window.matchMedia("(display-mode: standalone)").matches || (navigator as any).standalone === true;
+    if (!standalone && !inAppNativa()) {
+      const ua = navigator.userAgent;
+      const ios = /iPad|iPhone|iPod/.test(ua) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+      setTelefono(ios ? "ios" : /Android/i.test(ua) ? "android" : "computer");
+    }
     return () => window.removeEventListener("appinstalled", fatto);
   }, []);
 
-  if (installata) return null;
-
-  const ua = typeof navigator !== "undefined" ? navigator.userAgent : "";
-  const ios = /iPad|iPhone|iPod/.test(ua) || (typeof navigator !== "undefined" && navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
-  const appInterna = /FBAN|FBAV|Instagram|Line\/|MicroMessenger/i.test(ua);
-
-  // Su Android c'è l'app vera su Google Play: si propone quella al posto dell'icona dal browser.
-  if (/Android/i.test(ua)) {
-    return (
-      <a href={URL_PLAY_STORE} onClick={() => segnala("tocco_play")} style={{
-        ...btnPrimarySt, background: "transparent", color: "var(--text)", border: "1.5px solid var(--text)",
-        display: "flex", alignItems: "center", justifyContent: "center", gap: 10, textDecoration: "none",
-        ...(discreto ? { border: "none", color: "#555950", fontSize: 14, minHeight: 44, padding: "8px" } : {}),
-      }}>
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-          <path d="M12 3v12" /><path d="M7 11l5 5 5-5" /><path d="M5 21h14" />
-        </svg>
-        Scarica l'app da Google Play
-      </a>
-    );
-  }
-
-  const clic = async () => {
-    segnala("tocco_installa");
-    if (eventoInstalla) {
-      eventoInstalla.prompt();
-      try { await eventoInstalla.userChoice; } catch {}
-      eventoInstalla = null;
-      return;
-    }
-    setAiuto(true);
-  };
-
-  return (
-    <>
-      <button onClick={clic} style={{
-        ...btnPrimarySt, background: "transparent", color: "var(--text)", border: "1.5px solid var(--text)",
-        display: "flex", alignItems: "center", justifyContent: "center", gap: 10,
-        ...(discreto ? { border: "none", color: "#555950", fontSize: 14, minHeight: 44, padding: "8px" } : {}),
-      }}>
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-          <path d="M12 3v12" /><path d="M7 11l5 5 5-5" /><path d="M5 21h14" />
-        </svg>
-        Scarica sul tuo cellulare
-      </button>
-
-      {aiuto && (
-        <div onClick={() => setAiuto(false)} style={{ position: "fixed", inset: 0, background: "rgba(28,29,24,0.5)", zIndex: 1000, display: "flex", alignItems: "flex-end", justifyContent: "center" }}>
-          <div onClick={(e) => e.stopPropagation()} style={{ background: "var(--surface)", width: "100%", maxWidth: 520, borderRadius: "22px 22px 0 0", padding: "24px 22px 30px" }}>
-            <div style={{ fontFamily: "var(--font-display)", fontSize: 20, color: "var(--text)", marginBottom: 12 }}>Aggiungi Don Basilico al telefono</div>
-            {appInterna ? (
-              <p style={{ fontSize: 14, color: "var(--text-2)", lineHeight: 1.55 }}>
-                Stai usando il browser interno di un'altra app. Apri questa pagina in <strong>Safari</strong> (iPhone) o <strong>Chrome</strong> (Android) e poi premi di nuovo questo pulsante.
-              </p>
-            ) : ios ? (
-              <ol style={{ fontSize: 14, color: "var(--text-2)", lineHeight: 1.7, paddingLeft: 20, margin: 0 }}>
-                <li>Tocca il pulsante <strong>Condividi</strong> (il quadrato con la freccia verso l'alto) in basso.</li>
-                <li>Scorri e tocca <strong>«Aggiungi alla schermata Home»</strong>.</li>
-                <li>Tocca <strong>«Aggiungi»</strong>: l'icona dei baffi comparirà tra le tue app.</li>
-              </ol>
-            ) : (
-              <ol style={{ fontSize: 14, color: "var(--text-2)", lineHeight: 1.7, paddingLeft: 20, margin: 0 }}>
-                <li>Tocca il menu del browser (i tre puntini <strong>⋮</strong> in alto).</li>
-                <li>Scegli <strong>«Installa app»</strong> oppure <strong>«Aggiungi a schermata Home»</strong>.</li>
-                <li>Conferma: l'icona dei baffi comparirà tra le tue app.</li>
-              </ol>
-            )}
-            <button onClick={() => setAiuto(false)} style={{ ...btnPrimarySt, marginTop: 20 }}>Ho capito</button>
-          </div>
-        </div>
-      )}
-    </>
-  );
+  if (!telefono) return null;
+  return <div style={{ marginTop: 8 }}><BadgeNegozi telefono={telefono} /></div>;
 }
 
 // «Condividila con chi vuoi»: apre il foglio di condivisione del telefono (WhatsApp, messaggi…); dove non c'è
@@ -1733,7 +1663,7 @@ function OrdinaFlowInner({ sedeSlugIniziale, modoIniziale, onSchermataIniziale }
         </div>
 
         {cliente && <BoxNotifiche compatto />}
-        <BottoneInstalla discreto />
+        <ScaricaApp />
         {cliente && (
           <div style={{ display: "flex", justifyContent: "center", flexWrap: "wrap", gap: 6, marginTop: 18 }}>
             <button type="button"
@@ -2286,7 +2216,8 @@ export default function OrdinaFlow(props: { sedeSlugIniziale?: string; modoInizi
   const iniziale = modoLogo === "grande";
 
   useEffect(() => {
-    const catturaInstallazione = (e: Event) => { e.preventDefault(); eventoInstalla = e; };
+    // Si ferma l'invito del browser a installare il sito: al suo posto ci sono i badge degli store.
+    const catturaInstallazione = (e: Event) => e.preventDefault();
     window.addEventListener("beforeinstallprompt", catturaInstallazione);
     if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw-ordina.js", { scope: "/ordina" }).catch(() => {});
     return () => window.removeEventListener("beforeinstallprompt", catturaInstallazione);

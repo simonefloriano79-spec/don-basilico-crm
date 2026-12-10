@@ -5,7 +5,8 @@ import { track } from "@vercel/analytics";
 
 export const TIPI_EVENTO = [
   "pagina_app",       // aperta la pagina «Scarica l'app» (/ordina/app), una volta per visita
-  "tocco_play",       // toccato «Scarica l'app da Google Play»
+  "tocco_play",       // toccato il badge Google Play
+  "tocco_appstore",   // toccato il badge App Store
   "tocco_installa",   // toccato «Installa l'app» / «Oppure installala dal browser»
   "installata",       // installazione dal browser completata
   "apertura_app",     // app installata dal browser (icona sul telefono) aperta, una volta per visita
@@ -19,6 +20,7 @@ export type Piattaforma = (typeof PIATTAFORME)[number];
 export const ETICHETTE_EVENTO: Record<TipoEvento, string> = {
   pagina_app: "Pagina «Scarica l'app» aperta",
   tocco_play: "Tocchi su «Scarica da Google Play»",
+  tocco_appstore: "Tocchi su «Scarica su App Store»",
   tocco_installa: "Tocchi su «Installa l'app»",
   installata: "Installazioni dal browser",
   apertura_app: "Aperture dell'app installata (icona)",
