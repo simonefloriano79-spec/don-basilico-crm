@@ -1,8 +1,8 @@
 import { prisma } from "@/lib/prisma";
 
-// Gli impasti speciali si scelgono su pizze (rosse, bianche, speciali, «Crea la tua pizza») e focacce: non su calzoni,
+// Gli impasti speciali si scelgono su pizze (rosse, bianche, speciali, «Crea la tua pizza»), calzoni e focacce: non su
 // fritti o bevande. Il «classico» è l'impasto di base: sempre incluso, senza supplemento, non è in elenco.
-export const CATEGORIE_IMPASTO = new Set(["pizze_rosse", "pizze_bianche", "menu_speciale", "focacce"]);
+export const CATEGORIE_IMPASTO = new Set(["pizze_rosse", "pizze_bianche", "menu_speciale", "calzoni", "focacce"]);
 
 export interface ImpastoDisponibile {
   id: string;

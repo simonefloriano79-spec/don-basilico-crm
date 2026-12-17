@@ -52,7 +52,7 @@ const inMaius = (setter: (v: string) => void) => (e: any) => {
   setter(el.value.toUpperCase());
   requestAnimationFrame(() => { try { if (pos !== null) el.setSelectionRange(pos, pos); } catch { /* campo senza selezione */ } });
 };
-const CAT_IMPASTO =["menu_speciale", "pizze_rosse", "pizze_bianche", "focacce"];
+const CAT_IMPASTO =["menu_speciale", "pizze_rosse", "pizze_bianche", "calzoni", "focacce"];
 const CAT_PIZZA =["menu_speciale", "pizze_rosse", "pizze_bianche", "calzoni", "focacce"]; // si aprono nella finestra pizza; sul riquadro niente descrizione
 const CAT_MAXI =["pizze_rosse", "pizze_bianche", "menu_speciale", "focacce"]; // tutte le pizze tranne i calzoni
 
