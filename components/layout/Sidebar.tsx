@@ -8,7 +8,9 @@ import styles from "./Sidebar.module.css";
 import { ORDINA_BETA } from "@/lib/beta";
 import { puoModificareZona } from "@/lib/zone-permessi";
 import { AutoStampa } from "./AutoStampa";
-import { suonaNuovoOrdine } from "@/lib/suono-ordine";
+import { suonaNuovoOrdine, vibraNuovoOrdine } from "@/lib/suono-ordine";
+import { chiaveAnnullo, chiaveModifica, type RispostaDaAccettare } from "@/lib/avvisi-ordini";
+import toast from "react-hot-toast";
 import { PulsanteInstallaCrm, useInstallaCrm } from "./InstallaCrm";
 import { ApriRider } from "./ApriRider";
 
@@ -22,17 +24,35 @@ export function Sidebar({ session, pannello = false }: Props) {
   // Il gestore di una sede con zona autonoma (Chieti Scalo) non vede «Sedi»: gli diamo la scorciatoia alla zona della sua sede.
   const zonaPropria = !isSuperAdmin && !!user.sedeId && puoModificareZona(user, user.sedeId);
 
-  // Ordini online in attesa di accettazione: contatore sulla voce "Online" + suono se ne arriva uno nuovo.
+  // Ordini online in attesa di accettazione: contatore sulla voce "Online" + suono se ne arriva uno nuovo, se il
+  // cliente ne modifica uno o se lo annulla (in questi due casi resta anche un avviso a schermo finché non lo si chiude).
   const [daAccettare, setDaAccettare] = useState(0);
   const [sospese, setSospese] = useState(0);
   const installaCrm = useInstallaCrm();
   const precedente = useRef<number | null>(null);
+  const avvisati = useRef<Set<string>>(new Set());
   useEffect(() => {
     let attivo = true;
     const carica = () =>
       fetch("/api/ordini/da-accettare").then((r) => (r.ok ? r.json() : null)).then((d) => {
         if (!attivo || !d) return;
-        if (!pannello && precedente.current !== null && d.n > precedente.current) suonaNuovoOrdine();
+        const { modificati = [], annullati = [] } = d as RispostaDaAccettare;
+        const cambi = [
+          ...modificati.map((m) => ({ chiave: chiaveModifica(m.id, m.modifiche), testo: `Ordine #${m.numeroOrdine} MODIFICATO dal cliente: riaccettalo` })),
+          ...annullati.map((a) => ({ chiave: chiaveAnnullo(a.id), testo: `Ordine #${a.numeroOrdine} ANNULLATO dal cliente` })),
+        ];
+        // Al primo controllo non si avvisa di quello che c'era già.
+        const nuovi = precedente.current === null ? [] : cambi.filter((c) => !avvisati.current.has(c.chiave));
+        cambi.forEach((c) => avvisati.current.add(c.chiave));
+        if (!pannello) {
+          nuovi.forEach((c) => toast((t) => (
+            <span style={{ display: "flex", alignItems: "center", gap: 12, fontWeight: 700 }}>
+              {c.testo}
+              <button onClick={() => toast.dismiss(t.id)} style={{ border: "none", background: "#1c1c1a", color: "#fff", borderRadius: 8, padding: "6px 12px", fontWeight: 700, cursor: "pointer", whiteSpace: "nowrap" }}>Ho visto</button>
+            </span>
+          ), { id: c.chiave, duration: Infinity, icon: "⚠️" }));
+          if (nuovi.length || (precedente.current !== null && d.n > precedente.current)) { suonaNuovoOrdine(); vibraNuovoOrdine(); }
+        }
         precedente.current = d.n;
         setDaAccettare(d.n);
         setSospese(Array.isArray(d.sospese) ? d.sospese.length : 0);
