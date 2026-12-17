@@ -547,8 +547,8 @@ interface IngredienteCl {
   disabilitatoInSede?: boolean; escludiCompensazione?: boolean;
 }
 interface ImpastoCl { id: string; nome: string; descrizione: string | null; supplemento: number; }
-// Gli impasti speciali si scelgono su pizze e focacce (non su calzoni, fritti, bevande).
-const CAT_IMPASTO = ["menu_speciale", "pizze_rosse", "pizze_bianche", "focacce"];
+// Gli impasti speciali si scelgono su pizze, calzoni e focacce (non su fritti e bevande).
+const CAT_IMPASTO = ["menu_speciale", "pizze_rosse", "pizze_bianche", "calzoni", "focacce"];
 
 interface CartItem {
   impasto?: { id: string; nome: string; supplemento: number };
