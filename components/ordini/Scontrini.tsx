@@ -1,10 +1,11 @@
 "use client";
 
 // Scontrini dal CRM. Si vede SOLO sul PC dove è stato attivato con /ordini?scontrini=1: altrove non cambia niente.
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, useRef } from "react";
 import toast from "react-hot-toast";
 import {
-  Impostazione, Metodo, Voce, confermaEsito, emettiScontrino, leggiImpostazione, leggiRegistro, salvaImpostazione, segnaRider,
+  Chiusura, Impostazione, Metodo, Voce, confermaEsito, emettiScontrino, faiChiusura, leggiChiusura, leggiImpostazione, leggiRegistro,
+  salvaImpostazione, segnaRider,
 } from "@/lib/scontrino";
 
 export function useScontrini(sedeDaAttivare: string) {
@@ -22,7 +23,16 @@ export function useScontrini(sedeDaAttivare: string) {
     setImp(nuova);
   }, [sedeDaAttivare]);
 
-  const aggiorna = useCallback(async () => setRegistro(await leggiRegistro()), []);
+  const [chiusura, setChiusura] = useState<Chiusura | null>(null);
+  const [chiudendo, setChiudendo] = useState(false);
+  // Mentre la cassa stampa la chiusura il ponte non risponde ad altro: non va scambiato per "spento".
+  const inChiusura = useRef(false);
+  const aggiorna = useCallback(async () => {
+    if (inChiusura.current) return;
+    const r = await leggiRegistro();
+    setRegistro(r);
+    if (r) setChiusura(await leggiChiusura());
+  }, []);
   useEffect(() => {
     if (!imp?.acceso) return;
     aggiorna();
@@ -59,15 +69,49 @@ export function useScontrini(sedeDaAttivare: string) {
     aggiorna();
   };
 
+  const chiudiCassa = async (ordini: any[]) => {
+    const aperti = ordini.filter((o) => attivi(o) && !["consegnato", "annullato"].includes(o.stato)).length;
+    const mancanti = senzaScontrino(ordini).length;
+    const avvisi = [
+      chiusura && `ATTENZIONE: la chiusura di stasera risulta già fatta alle ${orario(chiusura.quando)}.`,
+      aperti > 0 && `Ordini ancora aperti: ${aperti}.`,
+      mancanti > 0 && `Ordini senza scontrino: ${mancanti}.`,
+    ].filter(Boolean);
+    if (!confirm(`${avvisi.length ? avvisi.join("\n") + "\n\n" : ""}Fare la CHIUSURA FISCALE adesso?\n\nNon si può annullare.`)) return;
+    setChiudendo(true);
+    inChiusura.current = true;
+    const c = await faiChiusura(!!chiusura);
+    inChiusura.current = false;
+    setChiudendo(false);
+    if (c.stato === "fatta") toast.success("Chiusura fiscale fatta");
+    else toast.error(c.messaggio ?? "Chiusura non riuscita", { duration: 15000 });
+    aggiorna();
+  };
+
   // Ordini chiusi da quando l'interruttore è acceso di cui il ponte non sa niente (o con errore).
   const senzaScontrino = (ordini: any[]) =>
     !imp?.acceso || !registro ? [] : ordini.filter((o) =>
       attivi(o) && o.stato === "consegnato" && o.createdAt >= imp.dal && !["emesso", "rider"].includes(registro[o.id]?.stato ?? ""));
 
-  return { imp, registro, attivi, cambia, emetti, rider, esito, senzaScontrino };
+  return { imp, registro, attivi, cambia, emetti, rider, esito, senzaScontrino, chiusura, chiudendo, chiudiCassa };
 }
 
 export type Scontrini = ReturnType<typeof useScontrini>;
+
+const orario = (d?: string) => (d ? new Date(d).toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" }) : "?");
+
+const INVIO: Record<string, { testo: string; colore: string }> = {
+  inviata: { testo: "inviata all'Agenzia ✓", colore: "#4d7c1c" },
+  in_attesa: { testo: "invio all'Agenzia in corso…", colore: "#b4762a" },
+  fallita: { testo: "INVIO ALL'AGENZIA FALLITO: chiama l'assistenza della cassa", colore: "#a8452f" },
+  sconosciuto: { testo: "invio da controllare sulla cassa", colore: "#b4762a" },
+};
+
+function EsitoChiusura({ c }: { c: Chiusura }) {
+  if (c.stato !== "fatta") return <span style={{ color: "#a8452f", fontWeight: 600 }}>{c.messaggio ?? "Chiusura da controllare sulla cassa"}</span>;
+  const invio = INVIO[c.invio || "sconosciuto"] ?? INVIO.sconosciuto;
+  return <span style={{ color: invio.colore, fontWeight: 600 }}>Chiusura fatta alle {orario(c.quando)} · {invio.testo}</span>;
+}
 
 export function BarraScontrini({ s, ordini, onApri }: { s: Scontrini; ordini: any[]; onApri: (id: string) => void }) {
   if (!s.imp) return null;
@@ -90,6 +134,15 @@ export function BarraScontrini({ s, ordini, onApri }: { s: Scontrini; ordini: an
               marginRight: 6, border: "1px solid #a8452f", background: "#fff", color: "#a8452f", borderRadius: 7, padding: "3px 8px", fontWeight: 600, cursor: "pointer",
             }}>#{o.numeroOrdine}</button>
           ))}
+        </span>
+      )}
+      {s.imp.acceso && s.registro && (
+        <span style={{ marginLeft: "auto", display: "inline-flex", flexWrap: "wrap", alignItems: "center", justifyContent: "flex-end", gap: 10 }}>
+          {s.chiusura && <EsitoChiusura c={s.chiusura} />}
+          <button onClick={() => s.chiudiCassa(ordini)} disabled={s.chiudendo} style={{
+            padding: "9px 14px", borderRadius: 9, fontSize: 12.5, fontWeight: 600, cursor: s.chiudendo ? "wait" : "pointer",
+            fontFamily: "var(--font-ui)", background: "#fff", color: "#a8452f", border: "1px solid #a8452f", opacity: s.chiudendo ? 0.6 : 1,
+          }}>{s.chiudendo ? "Chiusura in corso…" : "Chiusura fiscale"}</button>
         </span>
       )}
     </div>

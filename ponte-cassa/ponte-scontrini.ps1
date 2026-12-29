@@ -180,6 +180,85 @@ function Invoke-Scontrino($dati) {
   return (Add-Voce $id "errore" "" "La cassa ha rifiutato lo scontrino (codice $($risposta.codice))")
 }
 
+# ---------- chiusura fiscale giornaliera ----------
+# La cassa invia da sola i corrispettivi all'Agenzia dopo la chiusura: qui si ordina la chiusura e si legge l'esito.
+$fileChiusure = Join-Path $Cartella "chiusure.jsonl"
+
+# La serata finisce alle 5 del mattino, come nel CRM: una chiusura fatta dopo mezzanotte vale per la sera prima.
+function Get-Serata([datetime]$quando) { return $quando.AddHours(-5).ToString("yyyyMMdd") }
+
+function Get-ChiusuraDiStasera {
+  if (-not (Test-Path $fileChiusure)) { return $null }
+  # Ogni tentativo ha il suo orario e vale la sua ultima riga; quelli rifiutati dalla cassa non contano.
+  $perOrario = [ordered]@{}
+  foreach ($linea in (Get-Content -Path $fileChiusure -Encoding UTF8)) {
+    try { $v = $linea | ConvertFrom-Json; if ($v.quando) { $perOrario[[string]$v.quando] = $v } } catch {}
+  }
+  $c = @($perOrario.Values) | Where-Object { $_.stato -ne "annullata" } | Sort-Object quando | Select-Object -Last 1
+  if (-not $c) { return $null }
+  if ((Get-Serata ([datetime]$c.quando)) -ne (Get-Serata (Get-Date))) { return $null }
+  if ($c.stato -eq "in_corso") { $c.stato = "controlla"; $c.messaggio = "Interrotta: guarda sulla cassa se la chiusura e uscita" }
+  return $c
+}
+
+function Add-Chiusura([string]$stato, [string]$quando, [string]$invio = "", [string]$messaggio = "") {
+  $c = [pscustomobject]@{ stato = $stato; quando = $quando; invio = $invio; messaggio = $messaggio }
+  Add-Content -Path $fileChiusure -Value ($c | ConvertTo-Json -Compress) -Encoding UTF8
+  return $c
+}
+
+# Fra i file delle chiusure di quel giorno conta quello con il numero piu alto: il nome della riga dice com'e andato l'invio.
+function Get-Invio([datetime]$quando) {
+  try {
+    $testo = Send-Cassa "<printerCommand>`n <getZReports date=`"$($quando.ToString('yyyyMMdd'))`"></getZReports>`n</printerCommand>" 8000
+  } catch { return "sconosciuto" }
+  $migliore = -1; $tipo = ""
+  foreach ($m in [regex]::Matches($testo, '<(zReport(?:Exp|NoResp|Fail)?)>[^<]*_Z(\d+)\.xml\s*</')) {
+    if ([int]$m.Groups[2].Value -gt $migliore) { $migliore = [int]$m.Groups[2].Value; $tipo = $m.Groups[1].Value }
+  }
+  switch -CaseSensitive ($tipo) {
+    "zReport" { return "inviata" }
+    "zReportFail" { return "fallita" }
+    "zReportNoResp" { return "in_attesa" }
+    "zReportExp" { return "in_attesa" }
+    default { return "sconosciuto" }
+  }
+}
+
+function Invoke-Chiusura([bool]$forza) {
+  $prima = Get-ChiusuraDiStasera
+  if ($prima -and -not $forza) { return $prima }
+  $adesso = (Get-Date).ToString("s")
+  $errore = { param($m) [pscustomobject]@{ stato = "errore"; quando = $adesso; invio = ""; messaggio = $m } }
+  try { $stato = Get-StatoCassa }
+  catch { return (& $errore "La cassa non risponde: $($_.Exception.Message)") }
+  if (-not $stato.ok) { return (& $errore "La cassa segnala un errore (codice $($stato.codice))") }
+  if ($stato.fp.StartsWith("1")) { return (& $errore "C'e uno scontrino aperto sulla cassa: chiudilo e riprova") }
+
+  Add-Chiusura "in_corso" $adesso | Out-Null
+  try {
+    $risposta = Read-Risposta (Send-Cassa "<printerFiscalReport>`n<printZReport description=`"`"></printZReport>`n</printerFiscalReport>" 90000)
+  } catch {
+    return (Add-Chiusura "controlla" $adesso "" "La cassa non ha confermato: guarda se la chiusura e uscita")
+  }
+  if (-not $risposta.ok) {
+    Add-Chiusura "annullata" $adesso | Out-Null
+    return (& $errore "La cassa ha rifiutato la chiusura (codice $($risposta.codice))")
+  }
+  return (Add-Chiusura "fatta" $adesso "in_attesa")
+}
+
+$script:ultimoControllo = [datetime]::MinValue
+function Get-ChiusuraAggiornata {
+  $c = Get-ChiusuraDiStasera
+  if ($c -and $c.stato -eq "fatta" -and $c.invio -ne "inviata" -and ((Get-Date) - $script:ultimoControllo).TotalSeconds -ge 30) {
+    $script:ultimoControllo = Get-Date
+    $nuovo = Get-Invio ([datetime]$c.quando)
+    if ($nuovo -ne $c.invio) { $c = Add-Chiusura "fatta" (([datetime]$c.quando).ToString("s")) $nuovo }
+  }
+  return $c
+}
+
 # ---------- risposte al browser ----------
 function Write-Risposta($contesto, [int]$codice, $oggetto) {
   $res = $contesto.Response
@@ -212,7 +291,7 @@ function Invoke-Richiesta($contesto) {
     if ([string]$req.ContentType -notlike "application/json*") { Write-Risposta $contesto 415 @{ messaggio = "Solo JSON" }; return }
     $lettore = New-Object IO.StreamReader($req.InputStream, [Text.Encoding]::UTF8)
     $dati = $lettore.ReadToEnd() | ConvertFrom-Json
-    if ([string]$dati.ordineId -notmatch '^[0-9a-fA-F-]{36}$') { Write-Risposta $contesto 400 @{ messaggio = "Ordine non valido" }; return }
+    if ($percorso -ne "/chiusura" -and [string]$dati.ordineId -notmatch '^[0-9a-fA-F-]{36}$') { Write-Risposta $contesto 400 @{ messaggio = "Ordine non valido" }; return }
   }
   switch ("$($req.HttpMethod) $percorso") {
     "GET /registro" { Write-Risposta $contesto 200 ([pscustomobject]@{ voci = @($registro.Values) }) }
@@ -233,6 +312,12 @@ function Invoke-Richiesta($contesto) {
         else { $voce = Add-Voce $dati.ordineId "errore" "" "Non era uscito" }
       }
       Write-Risposta $contesto 200 $voce
+    }
+    "GET /chiusura" { Write-Risposta $contesto 200 ([pscustomobject]@{ chiusura = (Get-ChiusuraAggiornata) }) }
+    "POST /chiusura" {
+      $c = Invoke-Chiusura ($dati.forza -eq $true)
+      Write-Host "$(Get-Date -Format HH:mm:ss) chiusura fiscale: $($c.stato) $($c.messaggio)"
+      Write-Risposta $contesto 200 $c
     }
     default { Write-Risposta $contesto 404 @{ messaggio = "Non trovato" } }
   }

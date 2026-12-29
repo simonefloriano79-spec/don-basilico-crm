@@ -39,12 +39,12 @@ export function datiScontrino(o: any, metodo: Metodo) {
   return { ordineId: o.id, numero: o.numeroOrdine, metodo: o.metodoPagamento === "carta" ? "pos" : metodo, righe, sconto: somma - totale, totale };
 }
 
-async function chiama(percorso: string, corpo?: unknown): Promise<any> {
+async function chiama(percorso: string, corpo?: unknown, attesa = corpo ? 60000 : 12000): Promise<any> {
   const res = await fetch(`${PONTE}${percorso}`, {
     method: corpo ? "POST" : "GET",
     headers: corpo ? { "Content-Type": "application/json" } : undefined,
     body: corpo ? JSON.stringify(corpo) : undefined,
-    signal: AbortSignal.timeout(corpo ? 60000 : 5000),
+    signal: AbortSignal.timeout(attesa),
   });
   if (!res.ok) throw new Error(`Ponte: ${res.status}`);
   return res.json();
@@ -81,5 +81,31 @@ export async function leggiRegistro(): Promise<Record<string, Voce> | null> {
     return Object.fromEntries((d.voci ?? []).map((v: Voce) => [v.ordineId, v]));
   } catch {
     return null;
+  }
+}
+
+export type Chiusura = {
+  stato: "fatta" | "controlla" | "errore" | "in_corso";
+  quando?: string;
+  invio?: "inviata" | "in_attesa" | "fallita" | "sconosciuto" | "";
+  messaggio?: string;
+};
+
+/** Chiusura fiscale di stasera; `null` = non ancora fatta (o ponte spento). */
+export async function leggiChiusura(): Promise<Chiusura | null> {
+  try {
+    return (await chiama("/chiusura")).chiusura ?? null;
+  } catch {
+    return null;
+  }
+}
+
+export async function faiChiusura(forza: boolean): Promise<Chiusura> {
+  try {
+    // La cassa può metterci più di un minuto a stampare la chiusura.
+    return await chiama("/chiusura", { forza }, 120000);
+  } catch (e: any) {
+    const scaduto = e?.name === "TimeoutError" || e?.name === "AbortError";
+    return { stato: scaduto ? "controlla" : "errore", messaggio: scaduto ? "La cassa non ha risposto: guarda se la chiusura è uscita" : PONTE_MUTO };
   }
 }
