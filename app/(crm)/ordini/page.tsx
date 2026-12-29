@@ -12,6 +12,7 @@ import { richiedeAccettazione } from "@/lib/accettazione";
 import { giornoServizioOggi } from "@/lib/conti";
 import { RegistroOnline } from "./RegistroOnline";
 import CampoOra from "@/components/tastiera/CampoOra";
+import { BarraScontrini, ScontrinoOrdine, useScontrini } from "@/components/ordini/Scontrini";
 
 const STATI_FLOW = ["nuovo", "confermato", "in_preparazione", "pronto", "consegnato"];
 const STATO_LABEL: Record<string, string> = {
@@ -129,6 +130,8 @@ export default function OrdiniPage() {
   const [avvisaSms, setAvvisaSms] = useState(true);
   const [inAzione, setInAzione] = useState(false);
   const [carico, setCarico] = useState<{ usati: number; capacita: number; finestraMin: number } | null>(null);
+
+  const scontrini = useScontrini(isSuperAdmin ? sedeParam : (user?.sedeId ?? ""));
 
   const caricaOrdini = useCallback(async () => {
     const qs = new URLSearchParams({ limit: "500", giorno: giorno || "oggi" });
@@ -257,7 +260,7 @@ export default function OrdiniPage() {
     caricaDettaglio(ordine.id);
   };
 
-  const avanzaStato = async (ordine: any, metodoPagamento?: "contanti" | "pos") => {
+  const avanzaStato = async (ordine: any, metodoPagamento?: "contanti" | "pos", fattoDalRider = false) => {
     const azione = prossimaAzione(ordine);
     if (!azione) return;
     const res = await fetch(`/api/ordini/${ordine.id}`, {
@@ -268,6 +271,12 @@ export default function OrdiniPage() {
     if (res.ok) {
       toast.success(`Stato → ${STATO_LABEL[azione.patch.stato]}${metodoPagamento ? (metodoPagamento === "pos" ? " · POS" : " · contanti") : ""}`);
       caricaOrdini();
+      // Scontrino dal CRM (solo sul PC dove è acceso): l'ordine è già chiuso, se la cassa non va si riprova dal dettaglio.
+      if (azione.patch.pagato && scontrini.attivi(ordine)) {
+        const chiuso = await res.json().catch(() => null);
+        if (fattoDalRider) await scontrini.rider(ordine);
+        else if (chiuso && metodoPagamento) await scontrini.emetti(chiuso, metodoPagamento);
+      }
       caricaDettaglio(ordine.id);
     }
   };
@@ -432,6 +441,8 @@ export default function OrdiniPage() {
             />
           </div>
         </div>
+
+        <BarraScontrini s={scontrini} ordini={ordini} onApri={caricaDettaglio} />
 
         {/* Due colonne: a sinistra asporto (con i tavoli, dove ci sono), a destra domicilio. */}
         <div className="ordini-colonne">
@@ -690,7 +701,8 @@ export default function OrdiniPage() {
           )}
 
           <div style={{ padding: 22, display: "flex", flexDirection: "column", gap: 8 }}>
-            {chiedeMetodo(selezionato) ? (
+            <ScontrinoOrdine s={scontrini} ordine={selezionato} />
+            {chiedeMetodo(selezionato) || (scontrini.attivi(selezionato) && prossimaAzione(selezionato)?.patch.pagato) ? (
               <div>
                 <div style={{ fontSize: 11.5, color: "var(--text-muted)", marginBottom: 6, textAlign: "center" }}>Vai al pagamento: come paga?</div>
                 <div style={{ display: "flex", gap: 8 }}>
@@ -706,6 +718,12 @@ export default function OrdiniPage() {
                     );
                   })}
                 </div>
+                {selezionato.tipo === "domicilio" && (
+                  <button onClick={() => avanzaStato(selezionato, undefined, true)} style={{
+                    width: "100%", marginTop: 8, background: "#fff", color: "var(--text-3)", border: "1px solid var(--border)",
+                    padding: "11px 10px", borderRadius: 9, fontSize: 12.5, fontWeight: 600, cursor: "pointer", fontFamily: "var(--font-ui)",
+                  }}>Scontrino già fatto dal rider</button>
+                )}
               </div>
             ) : prossimaAzione(selezionato) && (
               <button onClick={() => avanzaStato(selezionato)} style={{
