@@ -9,6 +9,7 @@ param(
   [switch]$Configura,
   [switch]$Prova,
   [switch]$ScontrinoDiProva,
+  [switch]$Pos,
   [switch]$Installa,
   [string]$Cartella = "$env:LOCALAPPDATA\DonBasilico\ponte",
   [int]$Porta = 8765,
@@ -354,11 +355,12 @@ if ($Prova) {
 }
 
 if ($ScontrinoDiProva) {
-  Write-Host "ATTENZIONE: esce uno scontrino FISCALE VERO da 0,01 euro in contanti (va poi annullato)." -ForegroundColor Yellow
+  $come = "contanti"; if ($Pos) { $come = "pos" }
+  Write-Host "ATTENZIONE: esce uno scontrino FISCALE VERO da 0,01 euro, pagamento $($come.ToUpper()) (va poi annullato)." -ForegroundColor Yellow
   if (([string](Read-Host "Scrivi SI per emetterlo")).Trim() -ne "SI") { Write-Host "Annullato, non ho stampato niente. Per stamparlo va scritto SI." -ForegroundColor Red; return }
   Import-Registro
   $dati = [pscustomobject]@{
-    ordineId = [guid]::NewGuid().ToString(); metodo = "contanti"; sconto = 0; totale = 1
+    ordineId = [guid]::NewGuid().ToString(); metodo = $come; sconto = 0; totale = 1
     righe = @([pscustomobject]@{ descrizione = "Prova collegamento"; centesimi = 1 })
   }
   $voce = Invoke-Scontrino $dati
