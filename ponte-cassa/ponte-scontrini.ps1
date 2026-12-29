@@ -355,7 +355,7 @@ if ($Prova) {
 
 if ($ScontrinoDiProva) {
   Write-Host "ATTENZIONE: esce uno scontrino FISCALE VERO da 0,01 euro in contanti (va poi annullato)." -ForegroundColor Yellow
-  if ((Read-Host "Scrivi SI per emetterlo") -cne "SI") { Write-Host "Annullato, non ho stampato niente."; return }
+  if (([string](Read-Host "Scrivi SI per emetterlo")).Trim() -ne "SI") { Write-Host "Annullato, non ho stampato niente. Per stamparlo va scritto SI." -ForegroundColor Red; return }
   Import-Registro
   $dati = [pscustomobject]@{
     ordineId = [guid]::NewGuid().ToString(); metodo = "contanti"; sconto = 0; totale = 1
