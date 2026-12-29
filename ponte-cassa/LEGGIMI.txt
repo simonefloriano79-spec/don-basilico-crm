@@ -1,0 +1,25 @@
+PONTE SCONTRINI - Don Basilico
+
+Serve un PC Windows collegato alla stessa rete della cassa. La prima volta, in ordine:
+
+1) configura.cmd
+   Chiede indirizzo, utente (matricola) e password della cassa. La password si scrive solo qui.
+   Per reparto e codice POS basta premere Invio.
+
+2) prova-collegamento.cmd
+   Legge lo stato della cassa. NON stampa niente. Deve dire COLLEGAMENTO OK.
+
+3) scontrino-di-prova.cmd
+   Scrivi SI: esce uno scontrino VERO da 0,01 euro. Controlla che l'IVA sia al 10% e poi annullalo.
+
+4) avvia-ponte.cmd
+   Lasciare aperta la finestra mentre si lavora (si puo' ridurre a icona).
+   Poi nel CRM, sullo stesso PC, aprire:  https://don-basilico-crm.vercel.app/ordini?scontrini=1
+   Se il browser chiede il permesso di accedere a dispositivi o app locali, scegliere "Consenti".
+
+5) parti-da-solo.cmd  (facoltativo)
+   Fa partire il ponte da solo all'accensione del PC.
+
+SE QUALCOSA NON VA
+Nel CRM tocca "Scontrini dal CRM: ACCESI" per spegnerli e usa Hyperetail come prima.
+Se un ordine dice "guarda se lo scontrino e' uscito", controllare sulla carta prima di toccare.
