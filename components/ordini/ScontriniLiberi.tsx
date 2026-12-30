@@ -76,7 +76,7 @@ export default function ScontriniLiberi({ s }: { s: Scontrini }) {
   return (
     <>
       {(["justeat", "scontato"] as const).map((t) => (
-        <button key={t} onClick={() => { setTipo(t); setCifra(""); }} style={{ ...tasto(false), background: "var(--accent)", borderColor: "var(--accent)", color: "#000" }}>{NOME[t]}</button>
+        <button key={t} onClick={() => { setTipo(t); setCifra(""); }} style={{ ...tasto(false), background: t === "justeat" ? "#ff8000" : "var(--accent)", borderColor: t === "justeat" ? "#ff8000" : "var(--accent)", color: "#000" }}>{NOME[t]}</button>
       ))}
 
       {sospesi.map((x) => {
