@@ -7,6 +7,7 @@
 #   avvia-ponte.cmd        -> da tenere aperto mentre si lavora
 param(
   [switch]$Configura,
+  [switch]$Cerca,
   [switch]$Prova,
   [switch]$ScontrinoDiProva,
   [switch]$Pos,
@@ -21,6 +22,43 @@ $ErrorActionPreference = "Stop"
 $fileConfig = Join-Path $Cartella "config.json"
 $fileRegistro = Join-Path $Cartella "registro.jsonl"
 if (-not (Test-Path $Cartella)) { New-Item -ItemType Directory -Force $Cartella | Out-Null }
+
+# ---------- cerca la cassa sulla rete (non manda comandi e non usa la password) ----------
+function Find-Cassa {
+  $prefissi = @(Get-NetIPAddress -AddressFamily IPv4 |
+    Where-Object { $_.IPAddress -notlike "127.*" -and $_.IPAddress -notlike "169.254.*" } |
+    ForEach-Object { $_.IPAddress -replace '\.\d+$', '' } | Select-Object -Unique)
+  if (-not $prefissi) { Write-Host "Questo PC non e collegato a nessuna rete." -ForegroundColor Red; return }
+  $trovate = @()
+  foreach ($prefisso in $prefissi) {
+    Write-Host "Cerco la cassa sulla rete $prefisso.x ..."
+    $prove = foreach ($n in 1..254) {
+      $client = New-Object System.Net.Sockets.TcpClient
+      [pscustomobject]@{ ip = "$prefisso.$n"; client = $client; attesa = $client.ConnectAsync("$prefisso.$n", 80) }
+    }
+    Start-Sleep -Milliseconds 2500
+    foreach ($prova in $prove) {
+      $aperta = $prova.attesa.Status -eq "RanToCompletion"
+      $prova.client.Close()
+      if (-not $aperta) { continue }
+      $req = [System.Net.HttpWebRequest]::Create("http://$($prova.ip)/xml/printer.htm")
+      $req.Timeout = 3000; $req.Proxy = $null; $req.KeepAlive = $false
+      try { $req.GetResponse().Close() }
+      catch {
+        $errore = $_.Exception
+        if ($errore.InnerException) { $errore = $errore.InnerException }
+        if ($errore.Response -and $errore.Response.Headers["WWW-Authenticate"] -match "Login for XML") { $trovate += $prova.ip }
+      }
+    }
+  }
+  if ($trovate) {
+    foreach ($ip in $trovate) { Write-Host "`nCASSA TROVATA all'indirizzo: $ip" -ForegroundColor Green }
+    Write-Host "Scrivi questo indirizzo quando apri configura.cmd"
+  } else {
+    Write-Host "`nNessuna cassa trovata. Controlla che sia accesa e sulla stessa rete di questo PC." -ForegroundColor Red
+  }
+}
+if ($Cerca) { Find-Cassa; return }
 
 # ---------- configurazione ----------
 function Set-ConfigPonte {
@@ -46,7 +84,18 @@ function Get-ConfigPonte {
 }
 
 # ---------- cassa ----------
+$fileDiario = Join-Path $PSScriptRoot "diario.txt"
+function Add-Diario([string]$testo) {
+  try { Add-Content -Path $fileDiario -Value "$((Get-Date).ToString('yyyy-MM-dd HH:mm:ss.fff'))  $($testo -replace '\s*\r?\n\s*', ' ')" -Encoding UTF8 } catch {}
+}
 function Send-Cassa([string]$corpo, [int]$attesaMs = 30000) {
+  Add-Diario "INVIO    $corpo"
+  try { $ricevuto = Send-CassaRete $corpo $attesaMs }
+  catch { Add-Diario "ERRORE   $($_.Exception.Message)"; throw }
+  Add-Diario "RISPOSTA $ricevuto"
+  return $ricevuto
+}
+function Send-CassaRete([string]$corpo, [int]$attesaMs) {
   $xml = '<?xml version="1.0" encoding="utf-8"?>' + "`n" + $corpo
   $sicura = ConvertTo-SecureString $cfg.password
   $chiara = (New-Object System.Net.NetworkCredential("", $sicura)).Password
@@ -78,12 +127,34 @@ function Read-Risposta([string]$testo) {
   if ($testo -match '<fpStatus>\s*(\d+)') { $v.fp = $Matches[1] }
   if ($testo -match '<fiscalDoc>\s*(\d+)') { $v.numero = $Matches[1] }
   if ($testo -match '<nClose>\s*(\d+)') { $v.chiusura = $Matches[1] }
+  $v.ultimo = ""; $v.passo = 0
+  if ($testo -match '<lastCommand>\s*(\w+)') { $v.ultimo = $Matches[1] }
+  if ($testo -match '<receiptStep>\s*(\d+)') { $v.passo = [int]$Matches[1] }
   return $v
 }
 
 function Get-StatoCassa {
   $testo = Send-Cassa "<printerCommand>`n <queryPrinterStatus></queryPrinterStatus>`n</printerCommand>" 8000
   return Read-Risposta $testo
+}
+
+# Scontrino chiuso ma non espulso (passo 5): manca il comando di taglio/espulsione. Non stampa documenti.
+function Test-DaEspellere($stato) { return ($stato.fp.StartsWith("1") -and $stato.passo -ge 5) }
+function Invoke-Espulsione {
+  $comandi = @(
+    "<printerFiscalReceipt>`n<partialCut></partialCut>`n</printerFiscalReceipt>",
+    "<printerFiscalReceipt>`n<directIO command=`"3013`"></directIO>`n</printerFiscalReceipt>",
+    "<printerFiscalReport>`n<directIO command=`"3013`"></directIO>`n</printerFiscalReport>"
+  )
+  foreach ($comando in $comandi) {
+    try {
+      $r = Read-Risposta (Send-Cassa $comando 15000)
+      if ($r.ok -and $r.fp -and -not $r.fp.StartsWith("1")) { return $true }
+      Start-Sleep -Milliseconds 500
+      if (-not (Get-StatoCassa).fp.StartsWith("1")) { return $true }
+    } catch {}
+  }
+  return $false
 }
 
 function ConvertTo-Descrizione([string]$testo) {
@@ -108,9 +179,14 @@ function New-XmlScontrino($dati) {
   if ([int]$dati.sconto -gt 0) {
     $r.Add("<printRecSubtotalAdjustment adjustmentType=`"3`" description=`"Sconto`" amount=`"$([int]$dati.sconto)`"></printRecSubtotalAdjustment>")
   }
-  if ($dati.metodo -eq "pos") { $tipo = [int]$cfg.pagamentoPos; $nome = "Pagamento elettronico" }
-  else { $tipo = 1; $nome = "Contanti" }
-  $r.Add("<printRecTotal description=`"$nome`" payment=`"$([int]$dati.totale)`" paymentType=`"$tipo`"></printRecTotal>")
+  # Conto diviso in parti uguali: piu pagamenti sullo stesso scontrino.
+  $pagamenti = @($dati.pagamenti | Where-Object { $_ })
+  if ($dati.metodo -ne "misto" -or -not $pagamenti) { $pagamenti = @([pscustomobject]@{ metodo = $dati.metodo; centesimi = $dati.totale }) }
+  foreach ($p in $pagamenti) {
+    if ($p.metodo -eq "pos") { $tipo = [int]$cfg.pagamentoPos; $nome = "Pagamento elettronico" }
+    else { $tipo = 1; $nome = "Contanti" }
+    $r.Add("<printRecTotal description=`"$nome`" payment=`"$([int]$p.centesimi)`" paymentType=`"$tipo`"></printRecTotal>")
+  }
   $r.Add("<endFiscalReceiptCut></endFiscalReceiptCut>")
   $r.Add("</printerFiscalReceipt>")
   return ($r -join "`n")
@@ -150,12 +226,28 @@ function Invoke-Scontrino($dati) {
   if (-not $dati.righe -or [int]$dati.totale -le 0 -or [int]$dati.sconto -lt 0 -or ($somma - [int]$dati.sconto) -ne [int]$dati.totale) {
     return (Add-Voce $id "errore" "" "Il conto delle righe non torna con il totale: scontrino non inviato")
   }
-  if (@("contanti", "pos") -notcontains $dati.metodo) { return (Add-Voce $id "errore" "" "Manca il tipo di pagamento") }
+  if (@("contanti", "pos", "misto") -notcontains $dati.metodo) { return (Add-Voce $id "errore" "" "Manca il tipo di pagamento") }
+  if ($dati.metodo -eq "misto") {
+    $versato = 0
+    foreach ($p in $dati.pagamenti) {
+      if (@("contanti", "pos") -notcontains $p.metodo -or [int]$p.centesimi -le 0) { return (Add-Voce $id "errore" "" "Pagamento non valido") }
+      $versato += [int]$p.centesimi
+    }
+    if ($versato -ne [int]$dati.totale) { return (Add-Voce $id "errore" "" "I pagamenti non tornano con il totale: scontrino non inviato") }
+  }
 
   try { $stato = Get-StatoCassa }
   catch { return (Add-Voce $id "errore" "" "La cassa non risponde: $($_.Exception.Message)") }
   if (-not $stato.ok) { return (Add-Voce $id "errore" "" "La cassa segnala un errore (codice $($stato.codice))") }
-  if ($stato.fp.StartsWith("1")) { return (Add-Voce $id "errore" "" "C'e gia uno scontrino aperto sulla cassa: chiudilo e riprova") }
+  if ((Test-DaEspellere $stato) -and (Invoke-Espulsione)) { $stato = Get-StatoCassa }
+  for ($n = 0; $n -lt 3 -and $stato.fp.StartsWith("1"); $n++) {
+    Start-Sleep -Seconds 2
+    try { $stato = Get-StatoCassa } catch { break }
+  }
+  if ((Test-DaEspellere $stato) -and (Invoke-Espulsione)) { $stato = Get-StatoCassa }
+  if ($stato.fp.StartsWith("1")) {
+    return (Add-Voce $id "errore" "" "La cassa sta ancora chiudendo lo scontrino precedente: chiudi il cassetto e riprova")
+  }
 
   Add-Voce $id "in_corso" | Out-Null
   try {
@@ -169,16 +261,29 @@ function Invoke-Scontrino($dati) {
     return (Add-Voce $id "emesso" $numero)
   }
 
-  # Errore a meta: se lo scontrino e rimasto aperto lo si annulla, cosi la cassa resta libera.
+  # La cassa di Chieti (29/12) esegue tutto fino alla chiusura e poi risponde errore -1: lo scontrino e fatto.
+  # Passo 3 o oltre = il pagamento e stato accettato e lo scontrino si sta chiudendo.
+  if ($risposta.ultimo -eq "endFiscalReceiptCut" -and $risposta.passo -ge 3 -and $risposta.passo -le 7) {
+    try {
+      for ($n = 0; $n -lt 25; $n++) {
+        $dopo = Get-StatoCassa
+        if (-not $dopo.fp.StartsWith("1")) { break }
+        if (Test-DaEspellere $dopo) { Invoke-Espulsione | Out-Null; break }
+        Start-Sleep -Milliseconds 200
+      }
+    } catch {}
+    return (Add-Voce $id "emesso" "")
+  }
+
+  # Altra risposta di errore: lo scontrino puo essere uscito lo stesso (visto a Chieti il 29/12). Mai proporre di rifarlo da soli.
   try {
+    Start-Sleep -Seconds 4
     if ((Get-StatoCassa).fp.StartsWith("1")) {
       Send-Cassa "<printerFiscalReceipt>`n<printRecVoid description=`"Annullato`"></printRecVoid>`n<endFiscalReceiptCut></endFiscalReceiptCut>`n</printerFiscalReceipt>" | Out-Null
       if ((Get-StatoCassa).fp.StartsWith("1")) { return (Add-Voce $id "controlla" "" "Scontrino rimasto aperto sulla cassa (errore $($risposta.codice))") }
     }
-  } catch {
-    return (Add-Voce $id "controlla" "" "Errore $($risposta.codice) e cassa muta: guarda sulla cassa")
-  }
-  return (Add-Voce $id "errore" "" "La cassa ha rifiutato lo scontrino (codice $($risposta.codice))")
+  } catch {}
+  return (Add-Voce $id "controlla" "" "La cassa ha risposto con un errore ($($risposta.codice)): guarda se lo scontrino e uscito")
 }
 
 # ---------- chiusura fiscale giornaliera ----------
@@ -243,8 +348,7 @@ function Invoke-Chiusura([bool]$forza) {
     return (Add-Chiusura "controlla" $adesso "" "La cassa non ha confermato: guarda se la chiusura e uscita")
   }
   if (-not $risposta.ok) {
-    Add-Chiusura "annullata" $adesso | Out-Null
-    return (& $errore "La cassa ha rifiutato la chiusura (codice $($risposta.codice))")
+    return (Add-Chiusura "controlla" $adesso "" "La cassa ha risposto con un errore ($($risposta.codice)): guarda se la chiusura e uscita")
   }
   return (Add-Chiusura "fatta" $adesso "in_attesa")
 }
@@ -346,7 +450,13 @@ if ($Prova) {
     $testo = Send-Cassa "<printerCommand>`n <queryPrinterStatus></queryPrinterStatus>`n</printerCommand>" 8000
     Write-Host ""
     Write-Host $testo
-    if ((Read-Risposta $testo).ok) { Write-Host "`nCOLLEGAMENTO OK" -ForegroundColor Green }
+    $stato = Read-Risposta $testo
+    if (Test-DaEspellere $stato) {
+      Write-Host "`nLa cassa e ferma sull'ultimo scontrino: provo a sbloccarla (non stampa nessun documento)..." -ForegroundColor Yellow
+      if (Invoke-Espulsione) { Write-Host "CASSA SBLOCCATA" -ForegroundColor Green }
+      else { Write-Host "Non si e sbloccata: mandami il file diario" -ForegroundColor Red }
+    }
+    if ($stato.ok) { Write-Host "`nCOLLEGAMENTO OK" -ForegroundColor Green }
     else { Write-Host "`nLa cassa risponde ma segnala un errore" -ForegroundColor Yellow }
   } catch {
     Write-Host "`nNON RISPONDE: $($_.Exception.Message)" -ForegroundColor Red

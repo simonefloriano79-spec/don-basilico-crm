@@ -5,6 +5,7 @@ import { prisma } from "@/lib/prisma";
 import { RIGHE_CON_CATEGORIA, conRigheOrdinate } from "@/lib/ordine-righe";
 import { prossimoNumeroOrdine } from "@/lib/numero-ordine";
 import { prezzaRigheCassa } from "@/lib/ordini-cassa";
+import { quotePerOrdini } from "@/lib/quote-db";
 import { scontoCassaValido } from "@/lib/sconto-cassa";
 import { dataValida, finestraServizio, giornoServizioOggi } from "@/lib/conti";
 import { FILTRO_ACCETTAZIONE } from "@/lib/accettazione";
@@ -58,7 +59,8 @@ export async function GET(req: NextRequest) {
     take: limit,
   });
 
-  return NextResponse.json(ordini.map(conRigheOrdinate));
+  const quote = await quotePerOrdini(ordini.map((o) => o.id));
+  return NextResponse.json(ordini.map((o) => ({ ...conRigheOrdinate(o), quote: quote.get(o.id) ?? [] })));
 }
 
 // POST /api/ordini

@@ -4,6 +4,7 @@ import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { dataValida, finestraServizio, giornoServizioOggi } from "@/lib/conti";
 import { pizzeJePerSede, pizzePerSede, type PizzeSede } from "@/lib/pizze-fatte";
+import { quotePerOrdini } from "@/lib/quote-db";
 import { venditeBanco } from "@/lib/banco-db";
 import { TRANCI, contaTranci } from "@/lib/banco";
 
@@ -69,14 +70,19 @@ export async function GET(req: NextRequest) {
     console.error("Conti: tabella fattorini non leggibile:", e?.message ?? e);
   }
 
+  // Conti divisi: contanti e POS si leggono dalle quote pagate.
+  const quote = await quotePerOrdini(ordini.filter((o) => o.tipo !== "domicilio").map((o) => o.id));
   const dto = ordini.map((o) => {
     const c = consegne.get(o.id);
+    const q = quote.get(o.id);
+    const inQuote = (m: string) => r2((q ?? []).filter((x) => x.metodo === m).reduce((a, x) => a + x.centesimi, 0) / 100);
     return {
       id: o.id, numero: o.numeroOrdine, ora: o.createdAt, sedeId: o.sedeId, sede: o.sede?.nome ?? "", tipo: o.tipo, canale: o.canale,
       stato: o.stato, totale: num(o.totale), costoConsegna: num(o.costoConsegna),
       // L'app clienti salva «carta», la cassa «pos»: per i conti sono la stessa cosa (carta con il POS).
       metodo: o.metodoPagamento === "carta" ? "pos" : o.metodoPagamento,
       cliente: o.clienteNome, indirizzo: o.clienteIndirizzo,
+      diviso: q ? { contanti: inQuote("contanti"), pos: inQuote("pos") } : null,
       riderId: c?.fattorinoId ?? null, riderNome: c?.fattorinoNome ?? null, consegnaStato: c?.stato ?? null, consegnataAt: c?.consegnataAt ?? null,
     };
   });
@@ -124,11 +130,18 @@ export async function GET(req: NextRequest) {
   const tav = dto.filter((o) => o.tipo === "tavolo");
   // Come è stato incassato. Senza metodo: «da incassare» se l'ordine è ancora aperto, «senza metodo» se è già chiuso.
   const perMetodo = (lista: typeof dto) => {
-    const tot = (f: (o: (typeof dto)[number]) => boolean) => somma(lista.filter(f)).totale;
-    return {
-      contanti: tot((o) => o.metodo === "contanti"), pos: tot((o) => o.metodo === "pos"),
-      daIncassare: tot((o) => !o.metodo && o.stato !== "consegnato"), senzaMetodo: tot((o) => !o.metodo && o.stato === "consegnato"),
-    };
+    const m = { contanti: 0, pos: 0, daIncassare: 0, senzaMetodo: 0 };
+    for (const o of lista) {
+      let scoperto = 0;
+      if (o.diviso) {
+        m.contanti += o.diviso.contanti; m.pos += o.diviso.pos;
+        scoperto = Math.max(0, r2(o.totale - o.diviso.contanti - o.diviso.pos));
+      } else if (o.metodo === "contanti") m.contanti += o.totale;
+      else if (o.metodo === "pos") m.pos += o.totale;
+      else scoperto = o.totale;
+      m[o.stato === "consegnato" ? "senzaMetodo" : "daIncassare"] += scoperto;
+    }
+    return { contanti: r2(m.contanti), pos: r2(m.pos), daIncassare: r2(m.daIncassare), senzaMetodo: r2(m.senzaMetodo) };
   };
   const metodiAsporto = perMetodo(asp), metodiTavolo = perMetodo(tav);
   const perCanale = (["walk_in", "telefono", "online"] as const).map((c) => ({ canale: c, ...somma(asp.filter((o) => o.canale === c)) }));
@@ -158,6 +171,17 @@ export async function GET(req: NextRequest) {
     jeOrdini = righe[0]?.n ?? 0;
   } catch (e: any) {
     console.error("Conti: colonna ordini di conti_je non leggibile:", e?.message ?? e);
+  }
+
+  // Scontrini battuti a cifra libera (tasti «Just Eat» e «SCONTATO»). I Just Eat sono già dentro la riga Just Eat.
+  const liberi = { justeat: { n: 0, contanti: 0, pos: 0 }, scontato: { n: 0, contanti: 0, pos: 0 } };
+  try {
+    const righe = sedeFiltro
+      ? await prisma.$queryRaw<{ tipo: "justeat" | "scontato"; metodo: "contanti" | "pos"; n: number; c: number }[]>`SELECT tipo, metodo, COUNT(*)::int AS "n", SUM(centesimi)::int AS "c" FROM scontrini_liberi WHERE giorno = ${data}::date AND sede_id = ${sedeFiltro}::uuid GROUP BY tipo, metodo`
+      : await prisma.$queryRaw<{ tipo: "justeat" | "scontato"; metodo: "contanti" | "pos"; n: number; c: number }[]>`SELECT tipo, metodo, COUNT(*)::int AS "n", SUM(centesimi)::int AS "c" FROM scontrini_liberi WHERE giorno = ${data}::date GROUP BY tipo, metodo`;
+    for (const r of righe) { liberi[r.tipo].n += r.n; liberi[r.tipo][r.metodo] += r.c / 100; }
+  } catch (e: any) {
+    console.error("Conti: tabella scontrini_liberi non leggibile:", e?.message ?? e);
   }
 
   // ── PIZZE: nostre (dagli ordini) + Just Eat (a mano) ─────────────────────────────────
@@ -238,6 +262,6 @@ export async function GET(req: NextRequest) {
     },
     asporto: { ...somma(asp), ...metodiAsporto, perCanale, ordini: asp },
     tavolo: { ...somma(tav), ...metodiTavolo, ordini: tav },
-    banco, tranci, je: { ...je, ordini: jeOrdini }, pizze, totale, perSede,
+    banco, tranci, liberi, je: { ...je, ordini: jeOrdini }, pizze, totale, perSede,
   });
 }

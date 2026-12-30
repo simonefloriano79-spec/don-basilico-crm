@@ -1,6 +1,7 @@
 // Scontrini fiscali: il browser del PC collegato alla cassa parla con il «ponte» (ponte-cassa/) sullo stesso PC.
 // Il ponte tiene il registro di cosa è uscito e non stampa mai due volte lo stesso ordine.
 import { nomePerComanda } from "@/lib/ordine-utils";
+import { pezziPagati, type Quota } from "@/lib/conto-diviso";
 
 const PONTE = "http://localhost:8765";
 const CHIAVE = "db-scontrini";
@@ -39,6 +40,53 @@ export function datiScontrino(o: any, metodo: Metodo) {
   return { ordineId: o.id, numero: o.numeroOrdine, metodo: o.metodoPagamento === "carta" ? "pos" : metodo, righe, sconto: somma - totale, totale };
 }
 
+export type DatiScontrino = {
+  ordineId: string; numero: number; metodo: Metodo | "misto"; righe: { descrizione: string; centesimi: number }[]; sconto: number; totale: number;
+  /** Solo con «misto»: quanto in contanti e quanto col POS sullo stesso scontrino. */
+  pagamenti?: { metodo: Metodo; centesimi: number }[];
+};
+export type ScontrinoAtteso = { chiave: string; titolo: string; dati: DatiScontrino };
+
+// Scontrino di una parte del conto diviso: solo i pezzi indicati, con l'importo davvero pagato.
+function datiParziale(o: any, chiave: string, pezzi: Record<string, number>, totale: number, pagamenti: { metodo: Metodo; centesimi: number }[]): DatiScontrino {
+  const righe = (o.items ?? [])
+    .map((i: any) => {
+      const n = pezzi[i.id] ?? 0;
+      const nome = nomePerComanda(i.nomeSnapshot, i.noteItem);
+      return { descrizione: n > 1 ? `${n} x ${nome}` : nome, centesimi: centesimi(i.prezzoSnapshot) * n };
+    })
+    .filter((r: { centesimi: number }) => r.centesimi > 0);
+  let somma = righe.reduce((a: number, r: { centesimi: number }) => a + r.centesimi, 0);
+  // Gli arrotondamenti possono lasciare un centesimo in più da pagare: va sull'ultima riga.
+  if (somma < totale && righe.length) { righe[righe.length - 1].centesimi += totale - somma; somma = totale; }
+  const per = (m: Metodo) => pagamenti.filter((p) => p.metodo === m).reduce((a, p) => a + p.centesimi, 0);
+  const usati = (["contanti", "pos"] as const).filter((m) => per(m) > 0);
+  return {
+    ordineId: chiave, numero: o.numeroOrdine, righe, sconto: somma - totale, totale,
+    metodo: usati.length === 1 ? usati[0] : "misto",
+    ...(usati.length > 1 && { pagamenti: usati.map((m) => ({ metodo: m, centesimi: per(m) })) }),
+  };
+}
+
+// Gli scontrini che un conto diviso deve avere: uno per chi ha pagato le sue cose, più uno (a conto chiuso) per
+// quello che è stato diviso in parti uguali.
+export function scontriniDi(o: any): ScontrinoAtteso[] {
+  const quote: Quota[] = o.quote ?? [];
+  const lista = quote.filter((q) => q.tipo === "cose").map((q, n) => ({
+    chiave: q.id,
+    titolo: `Persona ${n + 1}`,
+    dati: datiParziale(o, q.id, Object.fromEntries(q.righe.map((r) => [r.itemId, r.n])), q.centesimi, [q]),
+  }));
+  const parti = quote.filter((q) => q.tipo === "parti");
+  if (parti.length && o.pagato) {
+    const gia = pezziPagati(quote);
+    const restanti = Object.fromEntries((o.items ?? []).map((i: any) => [i.id, i.quantita - (gia[i.id] ?? 0)]));
+    const totale = parti.reduce((a, q) => a + q.centesimi, 0);
+    lista.push({ chiave: o.id, titolo: "Parti uguali", dati: datiParziale(o, o.id, restanti, totale, parti) });
+  }
+  return lista;
+}
+
 async function chiama(percorso: string, corpo?: unknown, attesa = corpo ? 60000 : 12000): Promise<any> {
   const res = await fetch(`${PONTE}${percorso}`, {
     method: corpo ? "POST" : "GET",
@@ -52,13 +100,13 @@ async function chiama(percorso: string, corpo?: unknown, attesa = corpo ? 60000 
 
 const PONTE_MUTO = "Il programma della cassa non risponde: controlla che sia acceso";
 
-export async function emettiScontrino(o: any, metodo: Metodo): Promise<Voce> {
+export async function emettiScontrino(dati: DatiScontrino): Promise<Voce> {
   try {
-    return await chiama("/scontrino", datiScontrino(o, metodo));
+    return await chiama("/scontrino", dati);
   } catch (e: any) {
     // Tempo scaduto: la richiesta è partita, lo scontrino potrebbe essere uscito. Toccando di nuovo decide il ponte.
     const scaduto = e?.name === "TimeoutError" || e?.name === "AbortError";
-    return { ordineId: o.id, stato: scaduto ? "controlla" : "errore", messaggio: scaduto ? "La cassa non ha risposto: guarda se lo scontrino è uscito" : PONTE_MUTO };
+    return { ordineId: dati.ordineId, stato: scaduto ? "controlla" : "errore", messaggio: scaduto ? "La cassa non ha risposto: guarda se lo scontrino è uscito" : PONTE_MUTO };
   }
 }
 
