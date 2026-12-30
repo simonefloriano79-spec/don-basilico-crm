@@ -23,8 +23,11 @@ export async function PUT(req: NextRequest) {
   }
 
   const giorno = new Date(body.data + "T00:00:00Z");
+  // «soloPizze»: gli importi arrivano dagli scontrini e non sono stati toccati con «Modifica», quindi non si riscrivono
+  // (la pagina aperta da un po' potrebbe avere cifre vecchie).
+  const soloPizze = body.soloPizze === true;
   try {
-    await prisma.contiJe.upsert({
+    if (!soloPizze) await prisma.contiJe.upsert({
       where: { sedeId_giorno: { sedeId, giorno } },
       create: { sedeId, giorno, giaPagato, contanti, utenteId: user.id ?? null, utenteNome: user.name ?? null },
       update: { giaPagato, contanti, utenteId: user.id ?? null, utenteNome: user.name ?? null },
@@ -45,7 +48,7 @@ export async function PUT(req: NextRequest) {
   }
 
   // Numero di ordini Just Eat (prisma/sql/conti_je_ordini.sql). Se la pagina è vecchia non lo manda: non si tocca.
-  if (body.ordini !== undefined) {
+  if (body.ordini !== undefined && !soloPizze) {
     const ordini = Math.round(Number(body.ordini));
     if (!Number.isFinite(ordini) || ordini < 0 || ordini > 1000) return NextResponse.json({ error: "Numero di ordini non valido" }, { status: 400 });
     try {

@@ -29,7 +29,7 @@ export interface PrintOrdine {
   tavolo?: string | null;
   oraConsegnaComunicata?: string;
   modalitaConsegna?: "appena_possibile" | "non_prima" | "alle_ore" | null;
-  metodoPagamento?: "contanti" | "pos" | null;
+  metodoPagamento?: "contanti" | "pos" | "misto" | null;
   ora: string;
   /** Righe del foglietto per la friggitoria (le riempie la stampa, chiedendole al server). */
   fritti?: Array<{ nome: string; qty: number; note?: string }>;
@@ -158,7 +158,7 @@ export async function generaTicketHTML(ordine: PrintOrdine): Promise<string> {
       ${ordine.scontoFedelta ? `<div class="info-row" style="margin-top:6px"><span>Sconto fedeltà:</span><span>-€${ordine.scontoFedelta.toFixed(2)}</span></div>` : ""}
       ${ordine.scontoCodice ? `<div class="info-row" style="margin-top:6px"><span>Codice ${ordine.codiceSconto ?? ""}:</span><span>-€${ordine.scontoCodice.toFixed(2)}</span></div>` : ""}
       ${ordine.scontoCassa ? `<div class="info-row" style="margin-top:6px"><span>Sconto:</span><span>-€${ordine.scontoCassa.toFixed(2)}</span></div>` : ""}
-      ${ordine.metodoPagamento ? `<div class="info-row" style="margin-top:6px;border-top:1px dashed #000;padding-top:4px"><span>Pagamento:</span><strong>${ordine.metodoPagamento === "pos" || (ordine.metodoPagamento as string) === "carta" ? "POS" : "Contanti"}</strong></div>` : ""}
+      ${ordine.metodoPagamento ? `<div class="info-row" style="margin-top:6px;border-top:1px dashed #000;padding-top:4px"><span>Pagamento:</span><strong>${ordine.metodoPagamento === "pos" || (ordine.metodoPagamento as string) === "carta" ? "POS" : (ordine.metodoPagamento as string) === "misto" ? "Conto diviso" : "Contanti"}</strong></div>` : ""}
       ${ordine.note ? `<div style="margin-top:6px;font-size:15px;border-top:1px dashed #000;padding-top:4px"><strong>NOTE:</strong> ${ordine.note}</div>` : ""}
       ${ordine.noteDomicilio ? `<div style="margin-top:6px;font-size:15px;border-top:1px dashed #000;padding-top:4px"><strong>NOTE CONSEGNA:</strong> ${ordine.noteDomicilio}</div>` : ""}
       <div class="totale">TOTALE: €${ordine.totale.toFixed(2)}</div>

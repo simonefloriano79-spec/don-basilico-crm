@@ -1,11 +1,13 @@
 "use client";
 
+import ScontriniLiberi from "@/components/ordini/ScontriniLiberi";
+
 // Scontrini dal CRM. Si vede SOLO sul PC dove è stato attivato con /ordini?scontrini=1: altrove non cambia niente.
 import { useCallback, useEffect, useState, useRef } from "react";
 import toast from "react-hot-toast";
 import {
   Chiusura, Impostazione, Metodo, Voce, confermaEsito, emettiScontrino, faiChiusura, leggiChiusura, leggiImpostazione, leggiRegistro,
-  salvaImpostazione, segnaRider,
+  salvaImpostazione, segnaRider, datiScontrino, scontriniDi, DatiScontrino,
 } from "@/lib/scontrino";
 
 export function useScontrini(sedeDaAttivare: string) {
@@ -56,16 +58,17 @@ export function useScontrini(sedeDaAttivare: string) {
     else toast.error(`#${o.numeroOrdine}: ${v.messaggio ?? "scontrino non emesso"}`, { duration: 12000 });
   };
 
-  const emetti = async (o: any, metodo: Metodo) => {
-    avvisa(o, await emettiScontrino(o, metodo));
-    aggiorna();
+  const emettiDati = async (o: any, dati: DatiScontrino) => {
+    avvisa(o, await emettiScontrino(dati));
+    await aggiorna();
   };
+  const emetti = (o: any, metodo: Metodo) => emettiDati(o, datiScontrino(o, metodo));
   const rider = async (o: any) => {
     avvisa(o, await segnaRider(o));
     aggiorna();
   };
-  const esito = async (o: any, uscito: boolean) => {
-    await confermaEsito(o.id, uscito).catch(() => toast.error("Il programma della cassa non risponde"));
+  const esito = async (chiave: string, uscito: boolean) => {
+    await confermaEsito(chiave, uscito).catch(() => toast.error("Il programma della cassa non risponde"));
     aggiorna();
   };
 
@@ -91,9 +94,12 @@ export function useScontrini(sedeDaAttivare: string) {
   // Ordini chiusi da quando l'interruttore è acceso di cui il ponte non sa niente (o con errore).
   const senzaScontrino = (ordini: any[]) =>
     !imp?.acceso || !registro ? [] : ordini.filter((o) =>
-      attivi(o) && o.stato === "consegnato" && o.createdAt >= imp.dal && !["emesso", "rider"].includes(registro[o.id]?.stato ?? ""));
+      attivi(o) && o.createdAt >= imp.dal && (o.quote?.length
+        // Conto diviso: ogni scontrino atteso (chi ha già pagato le sue cose lo deve avere anche a conto aperto).
+        ? scontriniDi(o).some((s) => registro[s.chiave]?.stato !== "emesso")
+        : o.stato === "consegnato" && !["emesso", "rider"].includes(registro[o.id]?.stato ?? "")));
 
-  return { imp, registro, attivi, cambia, emetti, rider, esito, senzaScontrino, chiusura, chiudendo, chiudiCassa };
+  return { imp, registro, aggiorna, attivi, cambia, emetti, emettiDati, rider, esito, senzaScontrino, chiusura, chiudendo, chiudiCassa };
 }
 
 export type Scontrini = ReturnType<typeof useScontrini>;
@@ -126,6 +132,7 @@ export function BarraScontrini({ s, ordini, onApri }: { s: Scontrini; ordini: an
       {s.imp.acceso && s.registro === null && (
         <span style={{ color: "#a8452f", fontWeight: 600 }}>Il programma della cassa non risponde: aprilo, oppure spegni e usa Hyperetail</span>
       )}
+      {s.imp.acceso && <ScontriniLiberi s={s} />}
       {mancanti.length > 0 && (
         <span style={{ color: "#a8452f", fontWeight: 600 }}>
           {mancanti.length === 1 ? "1 ordine senza scontrino:" : `${mancanti.length} ordini senza scontrino:`}{" "}
@@ -149,8 +156,39 @@ export function BarraScontrini({ s, ordini, onApri }: { s: Scontrini; ordini: an
   );
 }
 
+// Conto diviso: una riga per ogni scontrino, con il tasto per rimediare se non è uscito.
+export function StatoScontrini({ s, ordine }: { s: Scontrini; ordine: any }) {
+  if (!s.attivi(ordine) || !ordine.quote?.length || s.registro === undefined) return null;
+  if (s.registro === null) {
+    return <div style={{ fontSize: 12, fontWeight: 600, color: "#a8452f", textAlign: "center" }}>Scontrini non verificabili: il programma della cassa non risponde</div>;
+  }
+  const bottone = (testo: string, onClick: () => void) => (
+    <button key={testo} onClick={onClick} style={{
+      background: "#fff", color: "var(--text)", border: "1px solid var(--border)", padding: "7px 12px",
+      borderRadius: 9, fontSize: 12, fontWeight: 600, cursor: "pointer", fontFamily: "var(--font-ui)",
+    }}>{testo}</button>
+  );
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+      {scontriniDi(ordine).map((a) => {
+        const voce = s.registro![a.chiave];
+        const ok = voce?.stato === "emesso";
+        return (
+          <div key={a.chiave} style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center", justifyContent: "center", fontSize: 12, fontWeight: 600, color: ok ? "#4d7c1c" : "#a8452f" }}>
+            <span>{ok ? "✓ " : ""}Scontrino {a.titolo} (€ {(a.dati.totale / 100).toFixed(2).replace(".", ",")}){ok ? (voce.numero ? ` n. ${voce.numero}` : "") : `: ${voce?.messaggio || "non emesso"}`}</span>
+            {!ok && (voce?.stato === "controlla"
+              ? [bottone("È uscito", () => s.esito(a.chiave, true)), bottone("Non è uscito", () => s.esito(a.chiave, false))]
+              : bottone("Emetti", () => s.emettiDati(ordine, a.dati)))}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 // Nel dettaglio di un ordine chiuso: cosa è successo allo scontrino, e come rimediare.
 export function ScontrinoOrdine({ s, ordine }: { s: Scontrini; ordine: any }) {
+  if (ordine.quote?.length) return <StatoScontrini s={s} ordine={ordine} />;
   if (!s.attivi(ordine) || ordine.stato !== "consegnato" || s.registro === undefined) return null;
   if (s.registro === null) {
     return <div style={{ fontSize: 12, fontWeight: 600, color: "#a8452f", textAlign: "center" }}>Scontrino non verificabile: il programma della cassa non risponde</div>;
@@ -176,7 +214,7 @@ export function ScontrinoOrdine({ s, ordine }: { s: Scontrini; ordine: any }) {
       </div>
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
         {voce?.stato === "controlla" ? (
-          [tasto("È uscito", () => s.esito(ordine, true)), tasto("Non è uscito", () => s.esito(ordine, false))]
+          [tasto("È uscito", () => s.esito(ordine.id, true)), tasto("Non è uscito", () => s.esito(ordine.id, false))]
         ) : (
           [
             tasto("Emetti: contanti", () => s.emetti(ordine, "contanti")),

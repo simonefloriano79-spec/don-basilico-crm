@@ -9,6 +9,7 @@ type Ord = {
   id: string; numero: number; ora: string; sedeId: string; sede: string; tipo: string; canale: string; stato: string;
   totale: number; costoConsegna: number; metodo: string | null; cliente: string | null; indirizzo: string | null;
   riderId: string | null; riderNome: string | null; consegnaStato: string | null; consegnataAt: string | null;
+  diviso: { contanti: number; pos: number } | null;
 };
 type Rider = {
   riderId: string | null; nome: string; consegne: number; totale: number; costoConsegna: number; contanti: number; pos: number;
@@ -23,6 +24,7 @@ type Conti = {
   tavolo: { ordini: Ord[]; totale: number } & Metodi;
   banco: { vendite: number; totale: number; margherita: number; farcito: number; speciale: number };
   tranci: { margherita: number; farcito: number; speciale: number };
+  liberi?: Record<"justeat" | "scontato", { n: number; contanti: number; pos: number }>;
   je: { ok: boolean; giaPagato: number; contanti: number; ordini: number | null; modificatoDa: string | null; modificatoAt: string | null };
   pizze: { ok: boolean; nostre: number; maxi: number; justEat: number; totale: number; asporto: number; domicilio: number; tavolo: number };
   totale: { domicilio: number; asporto: number; tavolo: number; banco: number; justEat: number; totalone: number; contantiNoti: number; carteNote: number; ordiniInCorso: number };
@@ -83,6 +85,8 @@ export default function ContiPage() {
   // Sede e giorno del modulo Just Eat che si sta compilando: finché non si salva, l'aggiornamento automatico non lo tocca.
   const jeInScrittura = useRef<string | null>(null);
   const [jeSalvando, setJeSalvando] = useState(false);
+  // Con gli scontrini Just Eat i campi si riempiono da soli: per correggerli si tocca «Modifica».
+  const [jeModifica, setJeModifica] = useState("");
 
   useEffect(() => {
     if (isSuperAdmin) fetch("/api/sedi").then((r) => r.json()).then((d) => Array.isArray(d) && setSedi(d));
@@ -144,10 +148,10 @@ Confermi la correzione dell'ordine #${o.numero}?`)) return;
     setJeSalvando(true);
     const res = await fetch("/api/conti/je", {
       method: "PUT", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ sedeId: dati.sedeId, data: dati.data, giaPagato: jeGia || "0", contanti: jeCont || "0", pizze: jePizze || "0", ordini: jeOrdini || "0" }),
+      body: JSON.stringify({ sedeId: dati.sedeId, data: dati.data, giaPagato: jeGia || "0", contanti: jeCont || "0", pizze: jePizze || "0", ordini: jeOrdini || "0", soloPizze: jeBloccato }),
     });
     setJeSalvando(false);
-    if (res.ok) { jeInScrittura.current = null; toast.success("Incasso Just Eat salvato"); carica(); }
+    if (res.ok) { jeInScrittura.current = null; setJeModifica(""); toast.success("Incasso Just Eat salvato"); carica(); }
     else toast.error((await res.json().catch(() => ({}))).error ?? "Non riesco a salvare");
   }
 
@@ -164,6 +168,9 @@ Confermi la correzione dell'ordine #${o.numero}?`)) return;
   };
 
   const tot = dati?.domicilio.totali;
+  const jeScontrini = dati?.liberi?.justeat;
+  const jeBloccato = !!jeScontrini?.n && jeModifica !== `${dati?.sedeId}|${dati?.data}`;
+  const scontato = dati?.liberi?.scontato;
   const unaSede = !!dati?.sedeId;
   const nomeSede = unaSede ? (sedi.find((s) => s.id === dati?.sedeId)?.nome ?? user?.sedeNome ?? "") : "Tutte le sedi";
 
@@ -188,7 +195,12 @@ Confermi la correzione dell'ordine #${o.numero}?`)) return;
           </select>
         );
       })()}
-      {conMetodo && (
+      {conMetodo && o.diviso && (
+        <span className="num" style={{ fontSize: 11, color: "var(--text-muted)", border: "1px solid var(--border)", borderRadius: 10, padding: "3px 9px" }}>
+          Diviso: contanti {euro(o.diviso.contanti)} · POS {euro(o.diviso.pos)}
+        </span>
+      )}
+      {conMetodo && !o.diviso && (
         <span style={{ display: "inline-flex", gap: 4 }}>
           {(["contanti", "pos"] as const).map((m) => (
             <button key={m} onClick={() => correggiMetodo(o, m)} title={o.metodo ? "Solo caso eccezionale: lo scontrino già emesso va rifatto" : "Segna come ha pagato"}
@@ -364,22 +376,27 @@ Confermi la correzione dell'ordine #${o.numero}?`)) return;
                 </div>
                 <div className="num" style={{ fontSize: 13.5, fontWeight: 500 }}>{euro(dati.totale.justEat)}</div>
               </div>
+              {!!jeScontrini?.n && (
+                <div className="num" style={{ fontSize: 12, color: "var(--text-2)", marginTop: 6 }}>
+                  Dagli scontrini: {jeScontrini.n} · già pagato {euro(jeScontrini.pos)} · contanti {euro(jeScontrini.contanti)}
+                </div>
+              )}
               {!dati.je.ok && <div style={{ fontSize: 12, color: "var(--danger)", marginTop: 6 }}>La riga Just Eat non è ancora attiva: manca la tabella nel database.</div>}
               {unaSede && dati.je.ok && (
                 <div style={{ display: "flex", gap: 10, flexWrap: "wrap", marginTop: 8, alignItems: "flex-end" }}>
                   <label style={{ fontSize: 11.5, color: "var(--text-muted)", display: "flex", flexDirection: "column", gap: 3 }}>
                     Già pagato (carta online)
-                    <input inputMode="decimal" placeholder="0,00" value={jeGia} onChange={(e) => scriviJe(setJeGia, e.target.value)}
+                    <input inputMode="decimal" placeholder="0,00" value={jeGia} disabled={jeBloccato} onChange={(e) => scriviJe(setJeGia, e.target.value)}
                       style={{ width: 130, padding: "8px 10px", borderRadius: 9, border: "1px solid var(--border)", fontSize: 14, fontFamily: "var(--font-ui)" }} />
                   </label>
                   <label style={{ fontSize: 11.5, color: "var(--text-muted)", display: "flex", flexDirection: "column", gap: 3 }}>
                     Contanti
-                    <input inputMode="decimal" placeholder="0,00" value={jeCont} onChange={(e) => scriviJe(setJeCont, e.target.value)}
+                    <input inputMode="decimal" placeholder="0,00" value={jeCont} disabled={jeBloccato} onChange={(e) => scriviJe(setJeCont, e.target.value)}
                       style={{ width: 130, padding: "8px 10px", borderRadius: 9, border: "1px solid var(--border)", fontSize: 14, fontFamily: "var(--font-ui)" }} />
                   </label>
                   <label style={{ fontSize: 11.5, color: "var(--text-muted)", display: "flex", flexDirection: "column", gap: 3 }}>
                     N. ordini Just Eat
-                    <input inputMode="numeric" placeholder="0" value={jeOrdini} onChange={(e) => scriviJe(setJeOrdini, e.target.value.replace(/\D/g, ""))}
+                    <input inputMode="numeric" placeholder="0" value={jeOrdini} disabled={jeBloccato} onChange={(e) => scriviJe(setJeOrdini, e.target.value.replace(/\D/g, ""))}
                       style={{ width: 130, padding: "8px 10px", borderRadius: 9, border: "1px solid var(--border)", fontSize: 14, fontFamily: "var(--font-ui)" }} />
                   </label>
                   <label style={{ fontSize: 11.5, color: "var(--text-muted)", display: "flex", flexDirection: "column", gap: 3 }}>
@@ -387,10 +404,15 @@ Confermi la correzione dell'ordine #${o.numero}?`)) return;
                     <input inputMode="numeric" placeholder="0" value={jePizze} onChange={(e) => scriviJe(setJePizze, e.target.value.replace(/\D/g, ""))}
                       style={{ width: 110, padding: "8px 10px", borderRadius: 9, border: "1px solid var(--border)", fontSize: 14, fontFamily: "var(--font-ui)" }} />
                   </label>
+                  {jeBloccato && <button onClick={() => { jeInScrittura.current = `${dati.sedeId}|${dati.data}`; setJeModifica(`${dati.sedeId}|${dati.data}`); }} style={{ ...btn(false), padding: "9px 18px" }}>✎ Modifica</button>}
                   <button onClick={salvaJe} disabled={jeSalvando} style={{ ...btn(true), padding: "9px 18px" }}>{jeSalvando ? "Salvo…" : "Salva Just Eat"}</button>
                 </div>
               )}
             </div>
+
+            {!!scontato?.n && (
+              <Riga a="Scontrini SCONTATO" nota={`${scontato.n} · contanti ${euro(scontato.contanti)} · POS ${euro(scontato.pos)} · non sommati al totale`} b={euro(scontato.contanti + scontato.pos)} />
+            )}
 
             <div style={{ borderTop: "2px solid var(--text)", marginTop: 2, paddingTop: 10, display: "flex", justifyContent: "space-between", alignItems: "baseline" }}>
               <span style={{ fontSize: 15, fontWeight: 700 }}>TOTALE INCASSATO</span>

@@ -12,6 +12,8 @@ import { richiedeAccettazione } from "@/lib/accettazione";
 import { giornoServizioOggi } from "@/lib/conti";
 import { RegistroOnline } from "./RegistroOnline";
 import CampoOra from "@/components/tastiera/CampoOra";
+import ContoDiviso from "@/components/ordini/ContoDiviso";
+import { centesimiDi, pagato } from "@/lib/conto-diviso";
 import { BarraScontrini, ScontrinoOrdine, useScontrini } from "@/components/ordini/Scontrini";
 
 const STATI_FLOW = ["nuovo", "confermato", "in_preparazione", "pronto", "consegnato"];
@@ -129,6 +131,8 @@ export default function OrdiniPage() {
   const [orarioConferma, setOrarioConferma] = useState("");
   const [avvisaSms, setAvvisaSms] = useState(true);
   const [inAzione, setInAzione] = useState(false);
+  // Id dell'ordine di cui si sta dividendo il conto.
+  const [dividi, setDividi] = useState("");
   const [carico, setCarico] = useState<{ usati: number; capacita: number; finestraMin: number } | null>(null);
 
   const scontrini = useScontrini(isSuperAdmin ? sedeParam : (user?.sedeId ?? ""));
@@ -293,7 +297,7 @@ export default function OrdiniPage() {
       caricaOrdini();
       caricaDettaglio(ordine.id);
     } else {
-      toast.error("Errore durante l'annullamento");
+      toast.error((await res.json().catch(() => ({}))).error ?? "Errore durante l'annullamento");
     }
   };
 
@@ -595,7 +599,7 @@ export default function OrdiniPage() {
             {selezionato.metodoPagamento && (
               <div style={{ display: "flex", justifyContent: "space-between", marginTop: 6 }}>
                 <span style={{ fontSize: 12, color: "var(--text-muted)" }}>Pagamento</span>
-                <span style={{ fontSize: 12, fontWeight: 500, color: "var(--text-2)" }}>{selezionato.metodoPagamento === "pos" ? "POS" : "Contanti"}</span>
+                <span style={{ fontSize: 12, fontWeight: 500, color: "var(--text-2)" }}>{selezionato.metodoPagamento === "misto" || selezionato.quote?.length ? "Conto diviso" : selezionato.metodoPagamento === "pos" ? "POS" : "Contanti"}</span>
               </div>
             )}
           </div>
@@ -702,7 +706,14 @@ export default function OrdiniPage() {
 
           <div style={{ padding: 22, display: "flex", flexDirection: "column", gap: 8 }}>
             <ScontrinoOrdine s={scontrini} ordine={selezionato} />
-            {chiedeMetodo(selezionato) || (scontrini.attivi(selezionato) && prossimaAzione(selezionato)?.patch.pagato) ? (
+            {selezionato.quote?.length > 0 && (
+              <button onClick={() => setDividi(selezionato.id)} style={{
+                background: "var(--accent-bg-2)", border: "1px solid var(--accent-border)", color: "var(--accent-ink)",
+                padding: "12px 14px", borderRadius: 9, fontSize: 13, fontWeight: 600, cursor: "pointer", fontFamily: "var(--font-ui)",
+              }}>{selezionato.pagato ? "Vedi il conto diviso" : `Conto diviso · resta ${euro((centesimiDi(selezionato.totale) - pagato(selezionato.quote)) / 100)}`}</button>
+            )}
+            {/* Con delle quote già pagate si incassa solo da «Conto diviso», altrimenti si conterebbero due volte. */}
+            {selezionato.quote?.length > 0 && !selezionato.pagato ? null : chiedeMetodo(selezionato) || (scontrini.attivi(selezionato) && prossimaAzione(selezionato)?.patch.pagato) ? (
               <div>
                 <div style={{ fontSize: 11.5, color: "var(--text-muted)", marginBottom: 6, textAlign: "center" }}>Vai al pagamento: come paga?</div>
                 <div style={{ display: "flex", gap: 8 }}>
@@ -718,6 +729,12 @@ export default function OrdiniPage() {
                     );
                   })}
                 </div>
+                {selezionato.tipo !== "domicilio" && parseFloat(selezionato.totale) > 0 && (
+                  <button onClick={() => setDividi(selezionato.id)} style={{
+                    width: "100%", marginTop: 8, background: "#fff", color: "var(--text)", border: "1.5px solid var(--text)",
+                    padding: "11px 10px", borderRadius: 9, fontSize: 13, fontWeight: 600, cursor: "pointer", fontFamily: "var(--font-ui)",
+                  }}>Dividi il conto</button>
+                )}
                 {selezionato.tipo === "domicilio" && (
                   <button onClick={() => avanzaStato(selezionato, undefined, true)} style={{
                     width: "100%", marginTop: 8, background: "#fff", color: "var(--text-3)", border: "1px solid var(--border)",
@@ -773,6 +790,10 @@ export default function OrdiniPage() {
             )}
           </div>
         </div>
+      )}
+      {dividi && selezionato?.id === dividi && (
+        <ContoDiviso key={dividi} ordine={selezionato} scontrini={scontrini} onChiudi={() => setDividi("")}
+          onCambiato={() => { caricaOrdini(); caricaDettaglio(dividi); }} />
       )}
     </div>
   );

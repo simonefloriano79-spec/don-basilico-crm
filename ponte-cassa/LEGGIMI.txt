@@ -2,9 +2,13 @@ PONTE SCONTRINI - Don Basilico
 
 Serve un PC Windows collegato alla stessa rete della cassa. La prima volta, in ordine:
 
+0) cerca-cassa.cmd
+   Trova l'indirizzo della cassa (puo' essere diverso in ogni pizzeria). Non stampa niente.
+
 1) configura.cmd
    Chiede indirizzo, utente (matricola) e password della cassa. La password si scrive solo qui.
    Per reparto e codice POS basta premere Invio.
+   La matricola e' scritta in fondo agli scontrini di QUELLA cassa, dopo "RT".
 
 2) prova-collegamento.cmd
    Legge lo stato della cassa. NON stampa niente. Deve dire COLLEGAMENTO OK.
@@ -16,9 +20,15 @@ Serve un PC Windows collegato alla stessa rete della cassa. La prima volta, in o
    Lasciare aperta la finestra mentre si lavora (si puo' ridurre a icona).
    Poi nel CRM, sullo stesso PC, aprire:  https://don-basilico-crm.vercel.app/ordini?scontrini=1
    Se il browser chiede il permesso di accedere a dispositivi o app locali, scegliere "Consenti".
+   Usare lo stesso browser in cui si usa il CRM. Se si entra come amministratore,
+   scegliere in alto la sede di QUESTA cassa.
 
 5) parti-da-solo.cmd  (facoltativo)
    Fa partire il ponte da solo all'accensione del PC.
+
+CHIUSURA FISCALE
+Tasto in Ordini. A fine serata e da una parte sola (CRM oppure Hyperetail):
+non si puo' annullare. L'invio all'Agenzia lo fa la cassa da sola.
 
 SE QUALCOSA NON VA
 Nel CRM tocca "Scontrini dal CRM: ACCESI" per spegnerli e usa Hyperetail come prima.

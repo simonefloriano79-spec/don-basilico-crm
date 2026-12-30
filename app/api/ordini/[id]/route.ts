@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { conQuote, quoteDi } from "@/lib/quote-db";
 import { RIGHE_CON_CATEGORIA, conRigheOrdinate } from "@/lib/ordine-righe";
 import { timbraOrdine, ripristinaSconto } from "@/lib/fedelta";
 import { richiedeAccettazione } from "@/lib/accettazione";
@@ -41,7 +42,7 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
     return NextResponse.json({ error: "Permesso negato" }, { status: 403 });
   }
 
-  return NextResponse.json(conRigheOrdinate(ordine));
+  return NextResponse.json(await conQuote(conRigheOrdinate(ordine)));
 }
 
 // PATCH /api/ordini/[id] - aggiorna stato o stampato
@@ -67,6 +68,11 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
     const idx = STATI_FLOW.indexOf(ordineAttuale.stato);
     const newIdx = STATI_FLOW.indexOf(stato);
     if (newIdx < 0) return NextResponse.json({ error: "Stato non valido" }, { status: 400 });
+  }
+
+  // Conto diviso già iniziato: le quote incassate restano legate all'ordine.
+  if (stato === "annullato" && (await quoteDi(params.id).catch(() => [])).length) {
+    return NextResponse.json({ error: "Ci sono quote già pagate: toglile prima da «Dividi il conto»" }, { status: 400 });
   }
 
   const ordineAggiornato = await prisma.ordine.update({
@@ -112,7 +118,7 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
     });
   }
 
-  return NextResponse.json(conRigheOrdinate(ordineAggiornato));
+  return NextResponse.json(await conQuote(conRigheOrdinate(ordineAggiornato)));
 }
 
 // PUT /api/ordini/[id] — MODIFICA di un ordine già confermato dalla cassa (il cliente richiama: «aggiungi / togli / cambia una pizza»).
@@ -138,6 +144,10 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
   }
   if (ordine.stripePaymentId || parseFloat(ordine.scontoFedelta.toString()) > 0 || parseFloat(ordine.scontoCodice.toString()) > 0) {
     return NextResponse.json({ error: "Ordine con pagamento online o sconto applicato: non si può modificare da qui" }, { status: 400 });
+  }
+
+  if ((await quoteDi(ordine.id).catch(() => [])).length) {
+    return NextResponse.json({ error: "Il conto è già stato pagato in parte: per aggiungere qualcosa fai un ordine nuovo, oppure togli prima le quote" }, { status: 400 });
   }
 
   const { items, clienteNome, clienteTelefono, clienteIndirizzo, nomeCitofono, note, noteDomicilio, tavolo, oraConsegnaComunicata, modalitaConsegna, metodoPagamento, costoConsegna, stampato } = body;
