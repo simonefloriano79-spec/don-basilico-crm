@@ -13,7 +13,7 @@ type Libero = { id: string; sedeId: string; tipo: Tipo; metodo: Metodo; centesim
 const CHIAVE = "db-scontrini-liberi";
 const NOME: Record<Tipo, string> = { justeat: "Just Eat", scontato: "SCONTATO" };
 // La riga stampata sullo scontrino.
-const DESCRIZIONE: Record<Tipo, string> = { justeat: "Ordine Just Eat", scontato: "Scontato" };
+const DESCRIZIONE: Record<Tipo, string> = { justeat: "Ordine Just Eat", scontato: "Prodotti vari" };
 const euro = (c: number) => `€ ${(c / 100).toFixed(2).replace(".", ",")}`;
 
 function leggi(): Libero[] {
@@ -30,6 +30,8 @@ export default function ScontriniLiberi({ s }: { s: Scontrini }) {
   const [tipo, setTipo] = useState<Tipo | null>(null);
   const [cifra, setCifra] = useState("");
   const [invio, setInvio] = useState(false);
+  // Lo scontrino che la cassa sta stampando adesso: finché stampa non compare nessuna scritta.
+  const [inStampa, setInStampa] = useState("");
   const registrando = useRef(new Set<string>());
 
   useEffect(() => { setSospesi(leggi()); }, []);
@@ -56,10 +58,12 @@ export default function ScontriniLiberi({ s }: { s: Scontrini }) {
 
   const stampa = async (x: Libero) => {
     setInvio(true);
+    setInStampa(x.id);
     const v = await emettiScontrino(datiDi(x));
     if (v.stato === "emesso") toast.success(`Scontrino ${NOME[x.tipo]} emesso · ${euro(x.centesimi)}`);
     else toast.error(v.messaggio ?? "Scontrino non emesso", { duration: 12000 });
     await s.aggiorna();
+    setInStampa("");
     setInvio(false);
   };
 
@@ -82,6 +86,8 @@ export default function ScontriniLiberi({ s }: { s: Scontrini }) {
       {sospesi.map((x) => {
         const voce = s.registro?.[x.id];
         const uscito = voce?.stato === "emesso";
+        // Mentre la cassa stampa non si mostra niente.
+        if (!uscito && (x.id === inStampa || voce?.stato === "in_corso")) return null;
         return (
           <span key={x.id} style={{ display: "inline-flex", flexWrap: "wrap", alignItems: "center", gap: 6, color: "#a8452f", fontWeight: 600 }}>
             {NOME[x.tipo]} {euro(x.centesimi)}: {uscito ? "uscito, lo sto segnando nei Conti…" : voce?.messaggio || "scontrino non emesso"}
