@@ -128,7 +128,7 @@ export function BarraScontrini({ s, ordini, onApri }: { s: Scontrini; ordini: an
         padding: "9px 14px", borderRadius: 9, fontSize: 12.5, fontWeight: 600, cursor: "pointer", fontFamily: "var(--font-ui)",
         background: s.imp.acceso ? "var(--text)" : "#fff", color: s.imp.acceso ? "#fff" : "var(--text-3)",
         border: `1px solid ${s.imp.acceso ? "var(--text)" : "var(--border)"}`,
-      }}>🧾 Scontrini dal CRM: {s.imp.acceso ? "ACCESI" : "SPENTI"}</button>
+      }}>Scontrini dal CRM: {s.imp.acceso ? "ACCESI" : "SPENTI"}</button>
       {s.imp.acceso && s.registro === null && (
         <span style={{ color: "#a8452f", fontWeight: 600 }}>Il programma della cassa non risponde: aprilo, oppure spegni e usa Hyperetail</span>
       )}
