@@ -25,6 +25,8 @@ type Conti = {
   banco: { vendite: number; totale: number; margherita: number; farcito: number; speciale: number };
   tranci: { margherita: number; farcito: number; speciale: number };
   liberi?: Record<"justeat" | "scontato", { n: number; contanti: number; pos: number }>;
+  scontrini?: Record<"asporto" | "tavolo" | "domicilio" | "justeat" | "scontato", { contanti: number; pos: number; online: number }>;
+  scontriniOk?: boolean;
   je: { ok: boolean; giaPagato: number; contanti: number; ordini: number | null; modificatoDa: string | null; modificatoAt: string | null };
   pizze: { ok: boolean; nostre: number; maxi: number; justEat: number; totale: number; asporto: number; domicilio: number; tavolo: number };
   totale: { domicilio: number; asporto: number; tavolo: number; banco: number; justEat: number; totalone: number; contantiNoti: number; carteNote: number; ordiniInCorso: number };
@@ -62,6 +64,39 @@ function Riga({ a, b, forte, nota }: { a: string; b: string; forte?: boolean; no
         {nota && <div style={{ fontSize: 11.5, color: "var(--text-muted)" }}>{nota}</div>}
       </div>
       <div className="num" style={{ fontSize: forte ? 16 : 13.5, fontWeight: forte ? 600 : 500, color: "var(--text)", flexShrink: 0 }}>{b}</div>
+    </div>
+  );
+}
+
+// Scontrini davvero usciti dalla cassa, per categoria: a fine serata il totale si confronta con la chiusura fiscale.
+function ScontriniEmessi({ s, ok }: { s: NonNullable<Conti["scontrini"]>; ok: boolean }) {
+  const righe = [["Asporto", s.asporto], ["Tavolo", s.tavolo], ["Domicilio", s.domicilio], ["Just Eat", s.justeat], ["SCONTATO", s.scontato]] as const;
+  const somma = (k: "contanti" | "pos" | "online") => righe.reduce((a, [, v]) => a + v[k], 0);
+  const totale = { contanti: somma("contanti"), pos: somma("pos"), online: somma("online") };
+  const cella: React.CSSProperties = { padding: "7px 4px", textAlign: "right", whiteSpace: "nowrap", borderTop: "1px solid var(--border-soft)" };
+  const riga = (nome: string, v: { contanti: number; pos: number; online: number }, forte = false) => (
+    <tr key={nome} style={forte ? { fontWeight: 700 } : undefined}>
+      <td style={{ ...cella, textAlign: "left" }}>{nome}</td>
+      {[v.contanti, v.pos, v.online, v.contanti + v.pos + v.online].map((n, i) => (
+        <td key={i} className="num" style={{ ...cella, color: n ? undefined : "var(--text-faint)", fontWeight: i === 3 ? 600 : undefined }}>{n ? euro(n) : "—"}</td>
+      ))}
+    </tr>
+  );
+  return (
+    <div style={{ background: "var(--surface)", border: "1px solid var(--border)", borderRadius: 14, padding: "12px 16px", overflowX: "auto" }}>
+      <div style={{ fontSize: 9.5, letterSpacing: 1.7, textTransform: "uppercase", color: "var(--text-muted)", fontWeight: 600, marginBottom: 6 }}>Scontrini emessi</div>
+      {!ok && <div style={{ fontSize: 12, color: "var(--danger)", marginBottom: 6 }}>Asporto, tavolo e domicilio non sono ancora attivi: manca la tabella nel database.</div>}
+      <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12.5 }}>
+        <thead>
+          <tr style={{ fontSize: 11, color: "var(--text-muted)" }}>
+            {["", "Contanti", "POS", "Già pagati", "Totale"].map((t) => <th key={t} style={{ padding: "4px", textAlign: t ? "right" : "left", fontWeight: 500 }}>{t}</th>)}
+          </tr>
+        </thead>
+        <tbody>
+          {righe.map(([n, v]) => riga(n, v))}
+          {riga("Totale", totale, true)}
+        </tbody>
+      </table>
     </div>
   );
 }
@@ -170,7 +205,6 @@ Confermi la correzione dell'ordine #${o.numero}?`)) return;
   const tot = dati?.domicilio.totali;
   const jeScontrini = dati?.liberi?.justeat;
   const jeBloccato = !!jeScontrini?.n && jeModifica !== `${dati?.sedeId}|${dati?.data}`;
-  const scontato = dati?.liberi?.scontato;
   const unaSede = !!dati?.sedeId;
   const nomeSede = unaSede ? (sedi.find((s) => s.id === dati?.sedeId)?.nome ?? user?.sedeNome ?? "") : "Tutte le sedi";
 
@@ -352,6 +386,7 @@ Confermi la correzione dell'ordine #${o.numero}?`)) return;
       )}
 
       {/* ───────────────────────── TOTALE SERATA ───────────────────────── */}
+      {dati?.scontrini && scheda === "totale" && <ScontriniEmessi s={dati.scontrini} ok={dati.scontriniOk !== false} />}
       {dati && scheda === "totale" && (
         <>
           <div style={{ ...card, padding: "8px 16px 12px" }}>
@@ -409,10 +444,6 @@ Confermi la correzione dell'ordine #${o.numero}?`)) return;
                 </div>
               )}
             </div>
-
-            {!!scontato?.n && (
-              <Riga a="Scontrini SCONTATO" nota={`${scontato.n} · contanti ${euro(scontato.contanti)} · POS ${euro(scontato.pos)} · non sommati al totale`} b={euro(scontato.contanti + scontato.pos)} />
-            )}
 
             <div style={{ borderTop: "2px solid var(--text)", marginTop: 2, paddingTop: 10, display: "flex", justifyContent: "space-between", alignItems: "baseline" }}>
               <span style={{ fontSize: 15, fontWeight: 700 }}>TOTALE INCASSATO</span>

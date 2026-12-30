@@ -184,6 +184,22 @@ export async function GET(req: NextRequest) {
     console.error("Conti: tabella scontrini_liberi non leggibile:", e?.message ?? e);
   }
 
+  // «Scontrini emessi»: solo quelli davvero usciti, per categoria. Just Eat «già pagato» sta nella colonna a parte.
+  const vuota = () => ({ contanti: 0, pos: 0, online: 0 });
+  const scontrini = { asporto: vuota(), tavolo: vuota(), domicilio: vuota(), justeat: vuota(), scontato: vuota() };
+  let scontriniOk = true;
+  try {
+    const righe = sedeFiltro
+      ? await prisma.$queryRaw<{ categoria: "asporto" | "tavolo" | "domicilio"; contanti: number; pos: number }[]>`SELECT categoria, SUM(contanti)::int AS "contanti", SUM(pos)::int AS "pos" FROM scontrini_emessi WHERE giorno = ${data}::date AND sede_id = ${sedeFiltro}::uuid GROUP BY categoria`
+      : await prisma.$queryRaw<{ categoria: "asporto" | "tavolo" | "domicilio"; contanti: number; pos: number }[]>`SELECT categoria, SUM(contanti)::int AS "contanti", SUM(pos)::int AS "pos" FROM scontrini_emessi WHERE giorno = ${data}::date GROUP BY categoria`;
+    for (const r of righe) { scontrini[r.categoria].contanti = r.contanti / 100; scontrini[r.categoria].pos = r.pos / 100; }
+  } catch (e: any) {
+    scontriniOk = false;
+    console.error("Conti: tabella scontrini_emessi non leggibile:", e?.message ?? e);
+  }
+  scontrini.justeat = { contanti: liberi.justeat.contanti, pos: 0, online: liberi.justeat.pos };
+  scontrini.scontato = { contanti: liberi.scontato.contanti, pos: liberi.scontato.pos, online: 0 };
+
   // ── PIZZE: nostre (dagli ordini) + Just Eat (a mano) ─────────────────────────────────
   const nostrePerSede = await pizzePerSede(inizio, fine, sedeFiltro).catch(() => new Map<string, PizzeSede>());
   const jePizze = await pizzeJePerSede(data, sedeFiltro);
@@ -262,6 +278,6 @@ export async function GET(req: NextRequest) {
     },
     asporto: { ...somma(asp), ...metodiAsporto, perCanale, ordini: asp },
     tavolo: { ...somma(tav), ...metodiTavolo, ordini: tav },
-    banco, tranci, liberi, je: { ...je, ordini: jeOrdini }, pizze, totale, perSede,
+    banco, tranci, liberi, scontrini, scontriniOk, je: { ...je, ordini: jeOrdini }, pizze, totale, perSede,
   });
 }

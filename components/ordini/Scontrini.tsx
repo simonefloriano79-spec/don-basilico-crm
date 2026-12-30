@@ -1,5 +1,6 @@
 "use client";
 
+import { annota, segnaUsciti } from "@/lib/scontrini-da-segnare";
 import ScontriniLiberi from "@/components/ordini/ScontriniLiberi";
 
 // Scontrini dal CRM. Si vede SOLO sul PC dove è stato attivato con /ordini?scontrini=1: altrove non cambia niente.
@@ -33,6 +34,7 @@ export function useScontrini(sedeDaAttivare: string) {
     if (inChiusura.current) return;
     const r = await leggiRegistro();
     setRegistro(r);
+    if (r) segnaUsciti(r);
     if (r) setChiusura(await leggiChiusura());
   }, []);
   useEffect(() => {
@@ -59,11 +61,14 @@ export function useScontrini(sedeDaAttivare: string) {
   };
 
   const emettiDati = async (o: any, dati: DatiScontrino) => {
+    annota(o, dati);
     avvisa(o, await emettiScontrino(dati));
     await aggiorna();
   };
   const emetti = (o: any, metodo: Metodo) => emettiDati(o, datiScontrino(o, metodo));
   const rider = async (o: any) => {
+    // Lo scontrino l'ha fatto il rider: nei Conti va con il metodo segnato sull'ordine.
+    annota(o, datiScontrino(o, o.metodoPagamento === "pos" ? "pos" : "contanti"));
     avvisa(o, await segnaRider(o));
     aggiorna();
   };
